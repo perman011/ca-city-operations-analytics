@@ -1,0 +1,146 @@
+version: 2
+
+models:
+  - name: stg_san_francisco__requests
+    description: One row per San Francisco request, newest version, in the shared columns.
+    columns:
+      - name: service_request_id
+        data_tests: [unique, not_null]
+      - name: is_open
+        description: Empty means a status that isn't in status_map.csv yet.
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+
+unit_tests:
+  - name: sf_keeps_the_newest_version_and_cleans_it
+    description: >
+      Request 1 has two versions and crosses the March clock change (4 real hours, not 5).
+      Request 2 is open, with no district or point. Request 3 was pulled twice with the same
+      update time, so the later pull wins. Request 4 has a retired queue, district 0 and half
+      a point. Request 5 has a point in Oakland.
+    model: stg_san_francisco__requests
+    given:
+      - input: source('bronze', 'san_francisco')
+        format: sql
+        rows: |
+          select '1' as service_request_id,
+                 timestamp '2026-03-07 23:00:00' as requested_datetime,
+                 cast(null as timestamp) as closed_date,
+                 timestamp '2026-03-07 23:00:00' as updated_datetime,
+                 'Open' as status_description,
+                 'Recology - Abandoned' as agency_responsible,
+                 'Street and Sidewalk Cleaning' as service_name,
+                 '7.0' as supervisor_district,
+                 'Marina' as analysis_neighborhood,
+                 37.8 as lat,
+                 -122.441 as "long",
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '1', timestamp '2026-03-07 23:00:00', timestamp '2026-03-08 04:00:00',
+                 timestamp '2026-03-08 04:00:00', 'Closed', 'Recology - Abandoned',
+                 'Street and Sidewalk Cleaning', '7.0', 'Marina', 37.8, -122.441, '1798400000.0'
+          union all
+          select '2', timestamp '2026-12-15 00:05:00', null, timestamp '2026-12-15 00:05:00',
+                 'Open', 'Noise Report', 'Noise', null, null, null, null, '1798400000.0'
+          union all
+          select '3', timestamp '2026-12-15 08:00:00', null, timestamp '2026-12-15 08:00:00',
+                 'Open', 'MTA - Signal', 'Streetlights', '3.0', null, 37.79, -122.4, '1798400000.0'
+          union all
+          select '3', timestamp '2026-12-15 08:00:00', null, timestamp '2026-12-15 08:00:00',
+                 'Open', 'PW - Other', 'Streetlights', '3.0', null, 37.79, -122.4, '1798500000.0'
+          union all
+          select '4', timestamp '2026-06-29 09:00:00', null, timestamp '2026-06-29 09:00:00',
+                 'Open', '{DEPRECATED - DO NOT USE} PW - Building Repair', 'General Request',
+                 '0.0', null, 3.0, null, '1798400000.0'
+          union all
+          select '5', timestamp '2026-06-29 09:00:00', null, timestamp '2026-06-29 09:00:00',
+                 'Open', 'PW - Other', 'General Request', '6.0', null, 37.801, -122.27, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: san_francisco, status: Open, outcome: open}
+          - {city_id: san_francisco, status: Closed, outcome: closed}
+    expect:
+      rows:
+        - {service_request_id: '1', status: Closed, is_open: false, agency: Recology,
+           district: 7, latitude: 37.800, longitude: -122.441, created_date: '2026-03-07', response_hours: 4.00}
+        - {service_request_id: '2', status: Open, is_open: true, agency: Noise Report,
+           district: null, latitude: null, longitude: null, created_date: '2026-12-15', response_hours: null}
+        - {service_request_id: '3', status: Open, is_open: true, agency: PW,
+           district: 3, latitude: 37.790, longitude: -122.400, created_date: '2026-12-15', response_hours: null}
+        - {service_request_id: '4', status: Open, is_open: true, agency: PW,
+           district: null, latitude: null, longitude: null, created_date: '2026-06-29', response_hours: null}
+        - {service_request_id: '5', status: Open, is_open: true, agency: PW,
+           district: 6, latitude: null, longitude: null, created_date: '2026-06-29', response_hours: null}
+
+  - name: sf_gives_a_response_time_only_to_finished_requests_that_make_sense
+    description: Finished in 2 hours, closed before it was made, cancelled, and open with an old closing time.
+    model: stg_san_francisco__requests
+    given:
+      - input: source('bronze', 'san_francisco')
+        format: sql
+        rows: |
+          select '1' as service_request_id,
+                 timestamp '2026-12-15 10:00:00' as requested_datetime,
+                 timestamp '2026-12-15 12:00:00' as closed_date,
+                 timestamp '2026-12-15 12:00:00' as updated_datetime,
+                 'Closed' as status_description,
+                 'PW - Other' as agency_responsible,
+                 'Noise' as service_name,
+                 '6.0' as supervisor_district,
+                 'Mission' as analysis_neighborhood,
+                 37.76 as lat,
+                 -122.415 as "long",
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '2', timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 09:00:00',
+                 timestamp '2026-12-15 12:00:00', 'Closed', 'PW - Other', 'Noise', '6.0', 'Mission',
+                 37.76, -122.415, '1798400000.0'
+          union all
+          select '3', timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 12:00:00',
+                 timestamp '2026-12-15 12:00:00', 'Cancelled', 'PW - Other', 'Noise', '6.0', 'Mission',
+                 37.76, -122.415, '1798400000.0'
+          union all
+          select '4', timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 12:00:00',
+                 timestamp '2026-12-15 13:00:00', 'Open', 'PW - Other', 'Noise', '6.0', 'Mission',
+                 37.76, -122.415, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: san_francisco, status: Open, outcome: open}
+          - {city_id: san_francisco, status: Closed, outcome: closed}
+          - {city_id: san_francisco, status: Cancelled, outcome: other}
+    expect:
+      rows:
+        - {service_request_id: '1', is_open: false, response_hours: 2.00}
+        - {service_request_id: '2', is_open: false, response_hours: null}
+        - {service_request_id: '3', is_open: false, response_hours: null}
+        - {service_request_id: '4', is_open: true, response_hours: null}
+
+  - name: sf_carries_times_and_names_across_as_the_city_sent_them
+    description: Times stay Pacific. The load number becomes the Pacific time we pulled the row.
+    model: stg_san_francisco__requests
+    given:
+      - input: source('bronze', 'san_francisco')
+        format: sql
+        rows: |
+          select '1' as service_request_id,
+                 timestamp '2026-12-15 10:00:00' as requested_datetime,
+                 timestamp '2026-12-15 12:00:00' as closed_date,
+                 timestamp '2026-12-16 08:30:00' as updated_datetime,
+                 'Closed' as status_description,
+                 'PW - Other' as agency_responsible,
+                 'Graffiti Public' as service_name,
+                 '9.0' as supervisor_district,
+                 'Mission' as analysis_neighborhood,
+                 37.76 as lat,
+                 -122.415 as "long",
+                 '1798400000.0' as _dlt_load_id
+      - input: ref('status_map')
+        rows:
+          - {city_id: san_francisco, status: Closed, outcome: closed}
+    expect:
+      rows:
+        - {city_id: san_francisco, source_system: vw6y-z8j6, service_request_id: '1',
+           created_at: '2026-12-15 10:00:00', closed_at: '2026-12-15 12:00:00',
+           source_updated_at: '2026-12-16 08:30:00', complaint_type: Graffiti Public,
+           neighborhood: Mission, ingested_at: '2026-12-27 11:33:20'}

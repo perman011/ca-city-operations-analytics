@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: int_service_requests
+    description: All cities together, last two years only, with city names and outcomes added.
+    columns:
+      - name: request_key
+        data_tests: [unique, not_null]
+      - name: city_name
+        data_tests: [not_null]
+      - name: outcome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed', 'other']
+
+unit_tests:
+  - name: int_keeps_two_years_and_adds_the_lookups
+    model: int_service_requests
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('stg_san_francisco__requests')
+        rows:
+          - {city_id: san_francisco, service_request_id: '1', created_date: '2024-12-27', status: Closed}
+          - {city_id: san_francisco, service_request_id: '2', created_date: '2024-12-28', status: Closed,
+             complaint_type: Graffiti}
+          - {city_id: san_francisco, service_request_id: '3', created_date: '2026-12-15', status: Closed,
+             agency: PW}
+      - input: ref('status_map')
+        rows:
+          - {city_id: san_francisco, status: Closed, outcome: closed}
+      - input: ref('cities')
+        rows:
+          - {city_id: san_francisco, city_name: San Francisco}
+    expect:
+      rows:
+        - {request_key: san_francisco-2, city_name: San Francisco, outcome: closed,
+           agency: Not published, complaint_type: Graffiti}
+        - {request_key: san_francisco-3, city_name: San Francisco, outcome: closed,
+           agency: PW, complaint_type: Not published}

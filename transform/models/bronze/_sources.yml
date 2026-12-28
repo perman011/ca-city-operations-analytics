@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: The Parquet files the loaders save, one folder per city.
+    config:
+      meta:
+        external_location: "read_parquet('{{ var(\"raw_path\") }}/{name}/requests/*.parquet', union_by_name = true)"
+    tables:
+      - name: san_francisco

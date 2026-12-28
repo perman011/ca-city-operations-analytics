@@ -1,0 +1,16 @@
+version: 2
+
+seeds:
+  - name: status_map
+    description: What each city's status means. open, closed (finished work) or other (cancelled or duplicate).
+    columns:
+      - name: outcome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed', 'other']
+  - name: cities
+    columns:
+      - name: city_id
+        data_tests: [unique, not_null]

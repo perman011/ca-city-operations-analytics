@@ -2,7 +2,7 @@
 
 The guide for this project. Read it first, and update it whenever a decision changes.
 
-Last updated: December 27, 2026
+Last updated: December 28, 2026
 
 ## Goal
 
@@ -27,6 +27,7 @@ This is an analytics engineering portfolio project, so the pipeline counts as mu
 | Getting the data | Python and dlt |
 | Database | DuckDB, one local file |
 | Transforming | dbt |
+| Layers | Medallion: bronze is the raw files, silver cleans, combines and does every lookup, gold holds tables ready to use |
 | Dashboard | Tableau, with charts and a map |
 | Automation | GitHub Actions, once a day |
 | History | Two years back from today, the same for every city |
@@ -51,24 +52,36 @@ These are working defaults. Move one up to "Decided" once it's agreed.
 | Measure response time only for finished requests, not cancelled or duplicate ones | Closing a duplicate in a minute says nothing about how fast a city works |
 | Replace Long Beach's raw file on each load instead of keeping versions | It has no update column, so keeping every pull would store a full copy each night |
 | Stay on dbt Core 1.12 for now | It's the version tested here with DuckDB. Version 2 is out and worth a look later |
+| Gold is a small star (`fct_service_request` with date, city, department and type tables) plus three wide tables for Tableau | The wide tables need no joins, so each can go to a Google Sheet as it is. Their full size isn't measured yet. The star shows the model |
+| No location table. District and neighborhood stay on the fact table | The cities only share a district number |
+| San Francisco's department is the text before " - " in its work queue | Two weeks of requests group into 39 names. Some are outside companies, such as Recology and PGE, and DPH shows up twice |
+| Count requests in the daily table by the day they were made. Closed means made that day and finished since | Its counts always add up. It has no average, median or backlog-over-time column: Tableau can divide total hours by their count, and medians are in `fct_response_times` |
+| Name the dbt folders and database schemas `bronze`, `silver` and `gold` | The layers then show in the repo and in the database |
+| Add a change-history table in silver (SCD 2), built from every version in bronze | It would show how a request's status changed over time. Not built yet |
 
 ## How the data flows
 
 dlt calls each city's API and saves raw Parquet files. DuckDB loads those files and dbt builds the final tables. Google Sheets passes them to Tableau Public.
 
-dbt has three layers: staging cleans one city at a time, intermediate puts the cities together, and marts holds the final tables.
+dbt reads the Parquet files where they are (bronze) and builds two layers in DuckDB:
+
+- **Silver:** one `stg_` model cleans each city, and `int_service_requests` puts the cities together, keeps the last two years and adds city names and outcomes.
+- **Gold:** tables ready to use. Nothing here joins or reads raw files.
 
 ## Tables
 
 | Table | One row is | Used for |
 |---|---|---|
-| Raw files | One request, as of one pull | Keeping every version we've seen, except Long Beach (proposed) |
-| `fct_service_request` | One request, newest version only | The base for the tables below |
-| `fct_daily_city_operations` | One day, city, department and type | Charts over two years |
-| `fct_request_map` | One spot and type, open or closed | The map |
-| `fct_daily_weather` | One city and day | The weather question |
+| Raw files (bronze) | One request, as of one pull | Keeping every version we've seen, except Long Beach (proposed) |
+| `stg_<city>__requests` (silver) | One city's request, newest version only | Cleaning |
+| `int_service_requests` (silver) | One request from any city, last two years | Everything in gold |
+| `fct_service_request` (gold) | One request | The star's fact table |
+| `fct_daily_city_operations` (gold) | One day created, city, department and type | Charts over two years |
+| `fct_request_map` (gold) | One spot, type and outcome, with department, district and neighborhood | The map |
+| `fct_response_times` (gold) | One city and type, for a month closed or the whole two years | Which city is fastest |
+| `fct_daily_weather` (gold, not built) | One city and day | The weather question |
 
-Lookup tables: `dim_city`, `dim_date`, `dim_agency`, `dim_complaint_type`, `dim_location`.
+Lookup tables: `dim_city`, `dim_date`, `dim_agency`, `dim_complaint_type`.
 
 ## Shared columns
 
@@ -92,6 +105,8 @@ Every city's staging model returns exactly these columns, so nothing above stagi
 | `latitude`, `longitude` | Rounded to 3 decimals (proposed), or empty |
 | `response_hours` | Hours from created to closed. Only when the status map says `closed` and the closed time isn't before the created time (proposed) |
 | `ingested_at` | When we pulled the row, Pacific time |
+
+`int_service_requests` adds `request_key`, `city_name` and `outcome`, and shows an empty department or type as `Not published`.
 
 The original plan's `description` column is left out because it's free text. Anything marked (proposed) is listed under "Proposed" and still needs a yes.
 
@@ -126,7 +141,8 @@ The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`,
 
 ## Rules
 
-- Give each city its own loader and staging model. Cities come together only in the intermediate layer.
+- Give each city its own loader and staging model. Cities come together only in `int_service_requests`.
+- Do joins and lookups in silver. Gold only shapes what silver gives it.
 - Pull only the columns we need, and never names or free text.
 - LA and San Francisco send Pacific times with no time zone. Tell dlt so with `"timezone": False`, or it saves them as UTC and they end up 7 or 8 hours off.
 - Count days in Pacific time for every city.
@@ -136,7 +152,7 @@ The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`,
 
 ## Next steps
 
-1. San Francisco end to end: loader, dbt models, Google Sheet and a first Tableau view
+1. San Francisco end to end. The loader and dbt models are built and checked on a two-week sample. Left: the full two-year load, the Google Sheet and a first Tableau view
 2. Los Angeles, Sacramento and Long Beach
 3. The nightly run on GitHub Actions
 4. Weather
@@ -155,6 +171,9 @@ The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`,
 - Which statuses besides Closed mean finished work, such as the "Referred" ones
 - Sacramento has no status for duplicates, so some may count as finished work
 - San Francisco's Closed includes duplicates (446 of 7,152 on November 2 to 4). Only a free-text note tells them apart
+- San Francisco often gives only the day a request was closed: 22,226 closed requests over two years, nearly all PW. Counted from midnight, their response hours come out short, and those made that same day get none. Count to the last update when it's on that day, or leave their hours empty?
+- 3,455 requests sit in San Francisco's `Duplicate Case Hold` queue, the last made March 18, 2025, and 270 still say Open. They show as a department and count as open or finished work. Should they count as `other`?
+- 4,618 San Francisco requests closed before they were made over two years, 975 of them with only a date. They get no response time
 - Many San Francisco closed times in daylight saving time look an hour late. For requests created October 20 to 27, 3,337 of 16,282 closed ones closed almost exactly an hour after their last update, mostly MTA's. None did for November 9 to 16
 - Tableau with a large Google Sheet, which is untested
 - LA starts a new dataset each year, so look for the 2027 one in January

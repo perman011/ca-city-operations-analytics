@@ -10,17 +10,22 @@ seed-paths: ["seeds"]
 test-paths: ["tests"]
 macro-paths: ["macros"]
 
+# Where the loaders save raw files, as seen from this folder.
+vars:
+  raw_path: ../data/raw
+
+# Bronze is the raw Parquet files. Silver is cleaned and combined, gold is for Tableau.
 models:
   city_ops:
-    # Clean one city at a time
-    staging:
-      +schema: staging
+    # Clean one city at a time (stg_), then put the cities together and add lookups (int_)
+    silver:
+      +schema: silver
       +materialized: table
-    # Put the cities together
-    intermediate:
-      +schema: intermediate
-      +materialized: view
-    # Final tables for Tableau
-    marts:
-      +schema: marts
+    # Tables ready to use: the star schema and the wide tables. No joins here.
+    gold:
+      +schema: gold
       +materialized: table
+
+seeds:
+  city_ops:
+    +schema: silver
