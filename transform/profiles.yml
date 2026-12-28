@@ -1,0 +1,8 @@
+# No passwords here: DuckDB is a single file in the data folder.
+city_ops:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../data/city_ops.duckdb
+      threads: 4

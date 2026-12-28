@@ -1,0 +1,28 @@
+# Private: session notes and personal settings
+.remember/
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*
+.dlt/secrets.toml
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Data files stay out of git
+data/*
+!data/.gitkeep
+*.duckdb
+*.duckdb.wal
+
+# dbt working files
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# macOS
+.DS_Store

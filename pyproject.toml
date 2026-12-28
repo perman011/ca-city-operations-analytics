@@ -1,0 +1,14 @@
+[project]
+name = "ca-city-operations-analytics"
+version = "0.1.0"
+description = "Compares 311 service requests across California cities."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "dbt-core>=1.12.8,<1.13",
+    "dbt-duckdb>=1.12.0,<1.13",
+    "dlt[duckdb,parquet]>=1.34.0,<2",
+]
+
+[tool.uv]
+package = false

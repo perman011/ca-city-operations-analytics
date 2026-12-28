@@ -1,0 +1,26 @@
+name: city_ops
+version: "0.1.0"
+profile: city_ops
+
+flags:
+  send_anonymous_usage_stats: false
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+models:
+  city_ops:
+    # Clean one city at a time
+    staging:
+      +schema: staging
+      +materialized: table
+    # Put the cities together
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    # Final tables for Tableau
+    marts:
+      +schema: marts
+      +materialized: table
