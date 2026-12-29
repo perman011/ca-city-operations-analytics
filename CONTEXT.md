@@ -168,14 +168,13 @@ The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`,
 
 ## Next steps
 
-The loaders, the dbt models, the publish script and the draft of the nightly run are written, and a build of all four cities over two years passed. Left:
+The loaders, the dbt models, the publish script and the draft of the nightly run are written, and `data/city_ops.duckdb` holds all four cities over two years, with every check passing. Left:
 
-1. Build `data/city_ops.duckdb` with all four cities: on December 29 it held only San Francisco. Close any DuckDB window first
-2. Set up the Google Sheets and run the publish script (`publish/README.md`)
-3. Build the Tableau dashboard (`dashboard/README.md`)
-4. Turn on the nightly run, once the terms and privacy points below are settled
-5. Add LA's 2027 dataset in January
-6. Later: the change-history table and Databricks
+1. Set up the Google Sheets and run the publish script (`publish/README.md`)
+2. Build the Tableau dashboard (`dashboard/README.md`)
+3. Turn on the nightly run, once the terms and privacy points below are settled
+4. Add LA's 2027 dataset in January
+5. Later: the change-history table and Databricks
 
 ## Still open
 
@@ -205,7 +204,7 @@ The loaders, the dbt models, the publish script and the draft of the nightly run
 - LA raw files made before the loader began cutting departments down still hold people's names. They must be loaded again before any of them is cached or published. The loader only adds files, and dlt keeps its bookmark in both folders, so first delete `data/raw/los_angeles` and `data/state/los_angeles`, or move them out of `data/raw` and `data/state` altogether: the nightly run caches both folders whole
 - Guesses in `la_departments.csv` to confirm: `EV` (463 requests) is kept as an unknown code, `PMZ` and district offices count as LADOT, County Storm Drain as LACFCD, and recycLA stays apart from LASAN
 - From November 2027 a fresh load finds no LA old-system requests, saves no folder for them, and the build fails
-- The nightly run has never run. If one loader fails, that night's loads aren't saved and nothing is built or published. The first run has to load two years within 350 minutes
+- The nightly run has never run. If one loader fails, that night's loads aren't saved and nothing is built or published. The first run has to load two years within 350 minutes. On December 29 its load and build steps passed on a fresh copy of the code, mostly with short date ranges. The two-year first load there, the cache and GitHub's own machine are still untested
 - The publish script has never run against Google. Dates arrive in the sheets as text. A sign-in error from Google isn't retried, and a spreadsheet shared as Viewer only fails at its first write
 - A load that fails while writing leaves Long Beach or the weather with no raw file until the next good run
 - If a city writes districts a new way, the column just goes empty: no test catches it

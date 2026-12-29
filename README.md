@@ -7,7 +7,7 @@ Compares how California cities handle 311 service requests: what people report, 
 | Part | State |
 |---|---|
 | Loaders for Los Angeles, San Francisco, Sacramento, Long Beach and the weather | Built |
-| dbt models and tests | Built. A build of all four cities over two years passed, into a copy: `data/city_ops.duckdb` still holds only San Francisco |
+| dbt models and tests | Built. `data/city_ops.duckdb` holds all four cities over two years, and every check passes |
 | Sending the finished tables to Google Sheets | Script built, never run against Google |
 | Nightly run on GitHub Actions | Drafted, not turned on |
 | Tableau dashboard | Not made. [dashboard/README.md](dashboard/README.md) says how to build it, untested |
