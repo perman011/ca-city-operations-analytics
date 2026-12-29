@@ -23,7 +23,7 @@ If the city isn't in the Data sources table in CONTEXT.md, run the `source-scout
 | `transform/models/silver/int_service_requests.sql` | The city, added with `union all by name` |
 | `transform/models/silver/int_service_requests.yml` | An empty input for the new model in each unit test, or they fail |
 | `ingestion/weather.py` | The city's point, in `POINTS`. A city with no weather fails the build |
-| `docs/automation/nightly.proposed.yml` | A step that runs the new loader (in `.github/workflows/nightly.yml` once that's on) |
+| `.github/workflows/nightly.yml` | A step that runs the new loader. A safety hook lets only a person change this file |
 
 `ingestion/san_francisco.py` and `stg_san_francisco__requests` are the ones to copy. Gold doesn't change.
 
@@ -37,7 +37,7 @@ If the city isn't in the Data sources table in CONTEXT.md, run the `source-scout
 - Page from the last row read, not by offset, so a row that changes mid-load doesn't push another one out.
 - Try it under its own `--pipeline`, `--raw-dir` and `--state-dir`, so the real bookmark isn't touched.
 - Test a first load and a later one against a stand-in for the city, as `ingestion/tests/test_san_francisco.py` does. Both San Francisco loader bugs only showed on a later load.
-- Raw files may leave this computer: keeping them as GitHub release files or in the Actions cache (what the drafted nightly run does) are both only proposed. So leave out names, free text and addresses, and round lat/long, here. Rounding and dropping addresses are still proposed in CONTEXT.md. Rounding can't be undone without loading again, so confirm both before the first real load.
+- Raw files leave this computer: the nightly run keeps them in the GitHub Actions cache. So leave out names, free text and addresses, and round lat/long, here. Rounding and dropping addresses are still proposed in CONTEXT.md. Rounding can't be undone without loading again, so confirm both before the first real load.
 - LA and San Francisco: give each time column its own setting. One dict shared by several columns only reaches one of them.
 
 ```python

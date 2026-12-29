@@ -8,9 +8,9 @@ Compares how California cities handle 311 service requests: what people report, 
 |---|---|
 | Loaders for Los Angeles, San Francisco, Sacramento, Long Beach and the weather | Built |
 | dbt models and tests | Built. `data/city_ops.duckdb` holds all four cities over two years, and every check passes |
-| Sending the finished tables to Google Sheets | Script built, never run against Google |
-| Nightly run on GitHub Actions | Drafted, not turned on |
-| Tableau dashboard | Not made. [dashboard/README.md](dashboard/README.md) says how to build it, untested |
+| Sending the finished tables to Google Sheets | Working. On December 29 all four sheets were filled, with row counts matching the database |
+| Nightly run on GitHub Actions | Set up, once a day at 11:17 UTC. The Actions tab shows how each run went |
+| Tableau dashboard | On hold. [dashboard/README.md](dashboard/README.md) says how to build it, untested |
 | Change-history table (SCD 2) and Databricks | Not built |
 
 Requests made in the two years that build covers:
@@ -100,13 +100,13 @@ This needs a Google service account and one spreadsheet for each table, set up o
 uv run python publish/to_sheets.py
 ```
 
-It has been tested against a stand-in for Google, never against Google itself. The biggest table, the map, uses 36.6% of the 10,000,000 cells a spreadsheet holds.
+Its tests use a stand-in for Google. It first ran against Google on December 29, 2026. The biggest table, the map, uses 36.6% of the 10,000,000 cells a spreadsheet holds.
 
 ### The nightly run
 
-[docs/automation/nightly.proposed.yml](docs/automation/nightly.proposed.yml) loads everything and builds once a day at 11:17 UTC, and publishes if a Google key is set. It is not on. To turn it on, copy it to `.github/workflows/nightly.yml` on the main branch, then run it by hand once and watch it.
+[.github/workflows/nightly.yml](.github/workflows/nightly.yml) loads everything and builds once a day at 11:17 UTC, and sends the tables to Google Sheets. It needs the secret and the four variables listed in [publish/README.md](publish/README.md). To run it by hand, use **Run workflow** on the Actions tab.
 
-Read the notes at its top first. Sacramento's data terms are still to be read. And the raw files it keeps in the GitHub Actions cache aren't private in a public repository.
+Sacramento's data terms are still to be read. The raw files the run keeps in the GitHub Actions cache aren't private in a public repository. And GitHub turns the schedule off after 60 days without activity in the repository.
 
 Los Angeles raw files made before the loader began cutting departments down still hold people's names. They must be loaded again before any of them is cached or published. The loader only adds files, so first delete `data/raw/los_angeles` and `data/state/los_angeles`, or move them out of `data/raw` and `data/state` altogether. The nightly run caches both folders whole, so a renamed copy left in them would be cached with its names.
 
