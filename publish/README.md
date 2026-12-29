@@ -56,18 +56,15 @@ uv run python publish/to_sheets.py
     sent. Run it again.
 - `--database <file>` reads a different DuckDB file from `data/city_ops.duckdb`.
 
-## The nightly run (proposed)
+## The nightly run
 
-Nothing runs on its own yet. A nightly GitHub Actions run is only proposed, in
-[docs/automation/nightly.proposed.yml](../docs/automation/nightly.proposed.yml). It starts once
-someone copies that file to `.github/workflows/nightly.yml` on the main branch. Read the notes at
-its top first.
-
-It would take the same settings from the repository, under
+[.github/workflows/nightly.yml](../.github/workflows/nightly.yml) sends the tables once a day,
+after loading and building. It takes its settings from the repository, under
 **Settings > Secrets and variables > Actions**:
 
 - A secret named `GOOGLE_SERVICE_ACCOUNT_JSON`, holding the whole text of the key file. Without
-  it, the nightly run doesn't publish.
+  it, the nightly run doesn't publish. With [gh](https://cli.github.com), this sets it:
+  `gh secret set GOOGLE_SERVICE_ACCOUNT_JSON < your-key-file.json`
 - Variables named `SHEET_ID_DAILY`, `SHEET_ID_MAP`, `SHEET_ID_RESPONSE` and `SHEET_ID_WEATHER`.
 
 ## Test

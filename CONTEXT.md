@@ -45,9 +45,9 @@ These are working defaults. Move one up to "Decided" once it's agreed.
 | Compare cities from April 1, 2025 | LA changed systems on March 28, 2025. Its monthly requests went from about 115,000 in February to about 208,000 in April, while the other three rose 4 to 26%. LA's old system still took requests until November 3, 2025 |
 | Leave out street addresses, and round lat/long to 3 decimals (about 100 m) | The dashboard is public, and an exact point can identify a home. The full loads already ran this way, so changing it means loading again |
 | Count duplicates as not open | Otherwise the same problem shows up twice |
-| Pass the final tables to Tableau through Google Sheets | It's the only source Tableau Public refreshes by itself, once every 24 hours. `publish/to_sheets.py` does it, and has never run against Google |
-| Keep the raw files as GitHub release files | It's free, and each nightly run starts on an empty machine. The drafted nightly run uses the cache instead (next row) |
-| Keep the raw files in the GitHub Actions cache between nightly runs | What the drafted nightly run does, so no data file is attached to a release or a run. GitHub can drop a cache, and in a public repository pull requests from forks can read it |
+| Pass the final tables to Tableau through Google Sheets | It's the only source Tableau Public refreshes by itself, once every 24 hours. `publish/to_sheets.py` does it, and first ran against Google on December 29, 2026 |
+| Keep the raw files as GitHub release files | It's free, and each nightly run starts on an empty machine. The nightly run uses the cache instead (next row) |
+| Keep the raw files in the GitHub Actions cache between nightly runs | What the nightly run does, so no data file is attached to a release or a run. GitHub can drop a cache, and in a public repository pull requests from forks can read it |
 | Add Databricks later, on the same raw files and dbt models | It would show a cloud warehouse as well |
 | Leave `agency` empty for Sacramento and Long Beach | Neither publishes a department, and a category isn't one |
 | Give each Los Angeles department one name from a seed list, count council offices as "Council office", and leave anything else empty | The city's department column holds a few people's names, and the rule is never names. The loader saves only a listed spelling, an empty value or `Unlisted`. A new department shows as "Not published" (a test warns past 100). Rows saved as `Unlisted` stay that way, and stay counted, after it's added, until LA is loaded again |
@@ -168,13 +168,12 @@ The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`,
 
 ## Next steps
 
-The loaders, the dbt models, the publish script and the draft of the nightly run are written, and `data/city_ops.duckdb` holds all four cities over two years, with every check passing. Left:
+The loaders, the dbt models and the publish script are written, `data/city_ops.duckdb` holds all four cities over two years with every check passing, and the Google Sheets are set up and filled. The nightly run was set up on December 29, 2026. Left:
 
-1. Set up the Google Sheets and run the publish script (`publish/README.md`)
-2. Build the Tableau dashboard (`dashboard/README.md`)
-3. Turn on the nightly run, once the terms and privacy points below are settled
-4. Add LA's 2027 dataset in January
-5. Later: the change-history table and Databricks
+1. Check the first nightly runs on GitHub: every city loads, the build passes and four tables are sent
+2. Add LA's 2027 dataset in early January. The city starts a new one, and new requests are missed until it's added
+3. Build the Tableau dashboard (`dashboard/README.md`). On hold since December 29, 2026
+4. Later: the change-history table and Databricks
 
 ## Still open
 
@@ -184,7 +183,7 @@ The loaders, the dbt models, the publish script and the draft of the nightly run
 - Whether to drop the few LA requests that are in both systems. The old one took 53,234 after March 31, 2025, and matching by place and time suggests only about 20 to 116 of them are in the new one too (1,933 have no point and couldn't be tested)
 - LA's December 31, 2025 is half a day: its 2025 dataset stops at 12:59, and the city's data has the gap too (3,361 requests, against 8,149 the day before)
 - LA's "Reported" status, about 2,000 requests a week. They have a closed date, so they count as not open for now
-- Sacramento's data terms, to read before the raw files or the dashboard go public. A first check found that a dashboard is a derivative work under them, no credit is asked, republishing raw rows is unclear, and whoever uses the data agrees to indemnify the city
+- Sacramento's data terms, still unread. The nightly run keeps its raw rows in the GitHub Actions cache already, and they're to be read before the dashboard goes public. A first check found that a dashboard is a derivative work under them, no credit is asked, republishing raw rows is unclear, and whoever uses the data agrees to indemnify the city
 - Whether to count calls that only asked for information. On December 15, 2,080 of LA's 8,651 requests were "Information-Only". Sacramento has about 115,000 of type "Other Information" in two years
 - LA finished 1,106,983 of its 3,899,071 timed requests (28%) in under 5 minutes, 969,277 of them "Information-Only". Sacramento is at 23%, San Francisco 2%, Long Beach 0.3%. LA's median response is 23 hours with the information calls and 47 without. No rule was changed for this
 - Whether to count Sacramento's "Non City" requests, about 240,000 in two years
@@ -204,8 +203,8 @@ The loaders, the dbt models, the publish script and the draft of the nightly run
 - LA raw files made before the loader began cutting departments down still hold people's names. They must be loaded again before any of them is cached or published. The loader only adds files, and dlt keeps its bookmark in both folders, so first delete `data/raw/los_angeles` and `data/state/los_angeles`, or move them out of `data/raw` and `data/state` altogether: the nightly run caches both folders whole
 - Guesses in `la_departments.csv` to confirm: `EV` (463 requests) is kept as an unknown code, `PMZ` and district offices count as LADOT, County Storm Drain as LACFCD, and recycLA stays apart from LASAN
 - From November 2027 a fresh load finds no LA old-system requests, saves no folder for them, and the build fails
-- The nightly run has never run. If one loader fails, that night's loads aren't saved and nothing is built or published. The first run has to load two years within 350 minutes. On December 29 its load and build steps passed on a fresh copy of the code, mostly with short date ranges. The two-year first load there, the cache and GitHub's own machine are still untested
-- The publish script has never run against Google. Dates arrive in the sheets as text. A sign-in error from Google isn't retried, and a spreadsheet shared as Viewer only fails at its first write
+- The nightly run: if one loader fails, that night's loads aren't saved and nothing is built or published. The first run has to load two years within 350 minutes. GitHub turns off the schedule of a public repository after 60 days without activity; turn it back on from the Actions tab
+- The publish script: dates arrive in the sheets as text. A sign-in error from Google isn't retried, and a spreadsheet shared as Viewer only fails at its first write
 - A load that fails while writing leaves Long Beach or the weather with no raw file until the next good run
 - If a city writes districts a new way, the column just goes empty: no test catches it
 - Tableau with a large Google Sheet, which is untested (the map table has 304,711 rows)

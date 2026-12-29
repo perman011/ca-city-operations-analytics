@@ -1,17 +1,15 @@
-# PROPOSED, NOT ACTIVE. GitHub only runs workflows in .github/workflows/, and a safety hook in
-# this project lets only a person add them. Read this file, then turn it on yourself:
-#   cp docs/automation/nightly.proposed.yml .github/workflows/nightly.yml
+# The nightly run: loads each city and the weather, rebuilds the tables and sends them to Google
+# Sheets. GitHub runs it only from .github/workflows/ on the main branch, and a safety hook in this
+# project lets only a person change that folder.
 #
-# Before you do: the raw files are kept in the GitHub Actions cache. In a public repository, pull
-# requests from forks can read caches made on the default branch, so don't treat them as private.
+# The raw files are kept in the GitHub Actions cache. In a public repository, pull requests from
+# forks can read caches made on the default branch, so don't treat them as private.
 # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching
-# Sacramento's data terms haven't been read yet: settle that first.
-# LA raw files made before the loader cut departments down still hold names: reload them first.
+# Sacramento's data terms haven't been read yet.
 #
-# Run it by hand the first time, on main, and watch it. A cache saved from another branch isn't
-# seen by the scheduled runs.
-#
-# Loads each city and the weather, rebuilds the tables and sends them to Google Sheets.
+# To run it by hand, use "Run workflow" on the Actions tab, on main: a cache saved from another
+# branch isn't seen by the scheduled runs. GitHub turns off the schedule of a public repository
+# after 60 days without activity.
 name: Nightly
 
 on:
