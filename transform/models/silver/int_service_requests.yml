@@ -28,6 +28,12 @@ unit_tests:
              complaint_type: Graffiti}
           - {city_id: san_francisco, service_request_id: '3', created_date: '2026-12-15', status: Closed,
              agency: PW}
+      - input: ref('stg_long_beach__requests')
+        rows: []
+      - input: ref('stg_sacramento__requests')
+        rows: []
+      - input: ref('stg_los_angeles__requests')
+        rows: []
       - input: ref('status_map')
         rows:
           - {city_id: san_francisco, status: Closed, outcome: closed}
@@ -40,3 +46,43 @@ unit_tests:
            agency: Not published, complaint_type: Graffiti}
         - {request_key: san_francisco-3, city_name: San Francisco, outcome: closed,
            agency: PW, complaint_type: Not published}
+
+  - name: int_keeps_cities_apart_that_share_a_request_number
+    description: >
+      All four cities have a request number 100. The status map here is made up: the same word,
+      Closed, means finished work in San Francisco and a cancelled request in Long Beach. So a
+      lookup that forgets the city would give a request two rows, or the other city's outcome.
+    model: int_service_requests
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('stg_san_francisco__requests')
+        rows:
+          - {city_id: san_francisco, service_request_id: '100', created_date: '2026-12-15', status: Closed}
+      - input: ref('stg_long_beach__requests')
+        rows:
+          - {city_id: long_beach, service_request_id: '100', created_date: '2026-12-15', status: Closed}
+      - input: ref('stg_sacramento__requests')
+        rows:
+          - {city_id: sacramento, service_request_id: '100', created_date: '2026-12-15', status: CLOSED}
+      - input: ref('stg_los_angeles__requests')
+        rows:
+          - {city_id: los_angeles, service_request_id: '100', created_date: '2026-12-15', status: Open}
+      - input: ref('status_map')
+        rows:
+          - {city_id: san_francisco, status: Closed, outcome: closed}
+          - {city_id: long_beach, status: Closed, outcome: other}
+          - {city_id: sacramento, status: CLOSED, outcome: closed}
+          - {city_id: los_angeles, status: Open, outcome: open}
+      - input: ref('cities')
+        rows:
+          - {city_id: san_francisco, city_name: San Francisco}
+          - {city_id: long_beach, city_name: Long Beach}
+          - {city_id: sacramento, city_name: Sacramento}
+          - {city_id: los_angeles, city_name: Los Angeles}
+    expect:
+      rows:
+        - {request_key: san_francisco-100, city_name: San Francisco, status: Closed, outcome: closed}
+        - {request_key: long_beach-100, city_name: Long Beach, status: Closed, outcome: other}
+        - {request_key: sacramento-100, city_name: Sacramento, status: CLOSED, outcome: closed}
+        - {request_key: los_angeles-100, city_name: Los Angeles, status: Open, outcome: open}

@@ -9,7 +9,10 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
+import dlt
 import duckdb
+from dlt.pipeline.exceptions import PipelineStepFailed
+from fsspec.implementations.local import LocalFileSystem
 
 from ingestion import san_francisco as sf
 
@@ -57,6 +60,10 @@ class FakeCity:
         return mock.Mock(**{"json.return_value": rows})
 
 
+class Killed(Exception):
+    """Stands in for the run being stopped from outside."""
+
+
 class Loads(unittest.TestCase):
     """The real pipeline, run into a temporary folder."""
 
@@ -74,8 +81,10 @@ class Loads(unittest.TestCase):
         self.city.asked.clear()
         argv = ["san_francisco.py", "--since", "2026-11-28", "--pipeline", "sf_test",
                 "--raw-dir", str(self.folder / "raw"), "--state-dir", str(self.folder / "state")]
-        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+        printed = io.StringIO()
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(printed):
             sf.main()
+        self.printed = printed.getvalue().splitlines()
         return [params["$where"] for params in self.city.asked]
 
     def raw_files(self):
@@ -86,6 +95,10 @@ class Loads(unittest.TestCase):
         if not list(self.folder.glob("raw/san_francisco/requests/*.parquet")):
             return []
         return duckdb.sql(f"select {columns} from {self.raw_files()} order by all").fetchall()
+
+    def loaded_line(self, rows):
+        """What the loader says about the rows of its own run."""
+        return f"{rows} rows loaded into {self.folder / 'raw' / 'san_francisco' / 'requests'}"
 
     def test_first_load_goes_month_by_month_and_saves_only_what_we_need(self):
         self.city.answers = {
@@ -156,6 +169,82 @@ class Loads(unittest.TestCase):
         self.load()
 
         self.assertEqual(self.saved("service_request_id, updated_datetime"), [("1", None)])
+
+    def test_with_nothing_left_waiting_it_reports_only_this_run(self):
+        self.city.answers = {
+            "requested_datetime >= '2026-12-01": [
+                city_row("1", "2026-12-15T08:00:00.000", "2026-12-20T18:30:00.000"),
+            ],
+        }
+        self.load()
+        first = self.printed
+        self.city.answers = {
+            "updated_datetime >=": [
+                city_row("2", "2026-12-16T08:00:00.000", "2026-12-21T07:00:00.000"),
+            ],
+        }
+
+        self.load()
+
+        self.assertEqual(first, [self.loaded_line(1)])
+        self.assertEqual(self.printed, [self.loaded_line(1)])
+
+    def assert_the_next_run_saves_what_was_left_and_still_does_its_own(self, fail_a_run):
+        """`fail_a_run` runs the loader so that it stops after the rows were downloaded."""
+        self.city.answers = {
+            "requested_datetime >= '2026-12-01": [
+                city_row("1", "2026-12-15T08:00:00.000", "2026-12-20T18:30:00.000"),
+            ],
+        }
+        self.load()
+        # The city sends rows 2 and 3 to the stopped run only, so they can only be saved
+        # from what that run left behind.
+        self.city.answers = {
+            "updated_datetime >=": [
+                city_row("2", "2026-12-16T08:00:00.000", "2026-12-21T06:00:00.000"),
+                city_row("3", "2026-12-16T09:00:00.000", "2026-12-21T07:00:00.000"),
+            ],
+        }
+        fail_a_run()
+        self.city.answers = {
+            "updated_datetime >=": [
+                city_row("4", "2026-12-17T08:00:00.000", "2026-12-22T07:00:00.000"),
+            ],
+        }
+
+        asked = self.load()
+
+        self.assertTrue(asked, "the city was never asked")
+        self.assertEqual(
+            asked,
+            ["updated_datetime >= '2026-12-20T07:00:00' AND requested_datetime >= '2026-11-28T00:00:00'"],
+        )
+        self.assertEqual(self.saved("service_request_id"), [("1",), ("2",), ("3",), ("4",)])
+        self.assertEqual(
+            self.printed,
+            ["2 rows left by an earlier run were loaded first", self.loaded_line(1)],
+        )
+        # dbt reads only Parquet, so nothing may be left in another format.
+        files = self.folder.glob("raw/san_francisco/requests/*")
+        self.assertEqual({file.suffix for file in files}, {".parquet"})
+
+    def test_after_a_failed_file_write_the_next_run_loads_both(self):
+        def fail_a_run():
+            full_disk = OSError(28, "No space left on device")
+            with mock.patch.object(LocalFileSystem, "put_file", side_effect=full_disk):
+                # dlt logs each try, which is caught here to keep the test output clean.
+                with self.assertLogs("dlt", level="ERROR"), self.assertRaises(PipelineStepFailed):
+                    self.load()
+
+        self.assert_the_next_run_saves_what_was_left_and_still_does_its_own(fail_a_run)
+
+    def test_after_a_run_stopped_before_normalize_the_next_run_loads_both(self):
+        def fail_a_run():
+            with mock.patch.object(dlt.Pipeline, "normalize", side_effect=Killed):
+                with self.assertRaises(Killed):
+                    self.load()
+
+        self.assert_the_next_run_saves_what_was_left_and_still_does_its_own(fail_a_run)
 
 
 class CleanRow(unittest.TestCase):

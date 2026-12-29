@@ -8,7 +8,7 @@ gold as (
     select
         (select count(*) from {{ ref('fct_service_request') }}) as fact_requests,
         (select sum(request_count) from {{ ref('fct_daily_city_operations') }}) as daily_requests,
-        (select sum(open_count + closed_count + cancelled_or_duplicate_count)
+        (select sum(open_count + closed_count + other_count)
          from {{ ref('fct_daily_city_operations') }}) as daily_split,
         (select sum(open_count) from {{ ref('fct_daily_city_operations') }}) as daily_open,
         (select sum(request_count) from {{ ref('fct_request_map') }} where outcome = 'open') as map_open

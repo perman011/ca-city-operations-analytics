@@ -1,0 +1,156 @@
+version: 2
+
+models:
+  - name: int_city_day_weather
+    description: >
+      Weather next to the number of requests made that day. One row per city and day that has
+      weather, from the start of history on. request_count is 0 when no request for that day is in
+      int_service_requests, and empty after the city's newest request, since what happened then
+      isn't known. A city with no requests at all has every count empty. Every city with weather
+      has to be in cities.csv, or city_name is empty and its test fails.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [city_id, date]
+    columns:
+      - name: city_id
+        data_tests: [not_null]
+      - name: date
+        data_tests: [not_null]
+      - name: city_name
+        data_tests: [not_null]
+
+unit_tests:
+  - name: weather_day_with_no_requests_counts_zero
+    model: int_city_day_weather
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('stg_weather__daily')
+        rows:
+          - {city_id: san_francisco, date: '2026-12-15', temperature_max_c: 13.1,
+             temperature_min_c: 8.3, precipitation_mm: 4.5}
+          - {city_id: san_francisco, date: '2026-12-16', temperature_max_c: 12.4,
+             temperature_min_c: 7.9, precipitation_mm: 0.2}
+          - {city_id: san_francisco, date: '2026-12-17', temperature_max_c: 12.0,
+             temperature_min_c: 7.5, precipitation_mm: 0.0}
+      - input: ref('int_service_requests')
+        rows:
+          - {city_id: san_francisco, created_date: '2026-12-15'}
+          - {city_id: san_francisco, created_date: '2026-12-15'}
+          - {city_id: san_francisco, created_date: '2026-12-17'}
+      - input: ref('cities')
+        rows:
+          - {city_id: san_francisco, city_name: San Francisco}
+    expect:
+      rows:
+        - {city_id: san_francisco, date: '2026-12-15', temperature_max_c: 13.1, temperature_min_c: 8.3,
+           precipitation_mm: 4.5, city_name: San Francisco, request_count: 2}
+        - {city_id: san_francisco, date: '2026-12-16', temperature_max_c: 12.4, temperature_min_c: 7.9,
+           precipitation_mm: 0.2, city_name: San Francisco, request_count: 0}
+        - {city_id: san_francisco, date: '2026-12-17', temperature_max_c: 12.0, temperature_min_c: 7.5,
+           precipitation_mm: 0.0, city_name: San Francisco, request_count: 1}
+
+  - name: weather_count_is_empty_after_a_citys_newest_request
+    description: >
+      San Francisco's newest request is December 15, so what came after is unknown, not zero.
+      Sacramento's is the 17th, which doesn't move San Francisco's. Sacramento's empty days before
+      it are real zeros.
+    model: int_city_day_weather
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('stg_weather__daily')
+        rows:
+          - {city_id: san_francisco, date: '2026-12-15'}
+          - {city_id: san_francisco, date: '2026-12-16'}
+          - {city_id: san_francisco, date: '2026-12-17'}
+          - {city_id: sacramento, date: '2026-12-15'}
+          - {city_id: sacramento, date: '2026-12-16'}
+          - {city_id: sacramento, date: '2026-12-17'}
+      - input: ref('int_service_requests')
+        rows:
+          - {city_id: san_francisco, created_date: '2026-12-15'}
+          - {city_id: sacramento, created_date: '2026-12-17'}
+      - input: ref('cities')
+        rows:
+          - {city_id: san_francisco, city_name: San Francisco}
+          - {city_id: sacramento, city_name: Sacramento}
+    expect:
+      rows:
+        - {city_id: san_francisco, date: '2026-12-15', request_count: 1}
+        - {city_id: san_francisco, date: '2026-12-16', request_count: null}
+        - {city_id: san_francisco, date: '2026-12-17', request_count: null}
+        - {city_id: sacramento, date: '2026-12-15', request_count: 0}
+        - {city_id: sacramento, date: '2026-12-16', request_count: 0}
+        - {city_id: sacramento, date: '2026-12-17', request_count: 1}
+
+  - name: weather_leaves_out_days_before_the_two_years
+    description: >
+      Two years before December 28, 2026 is December 28, 2024. That day is kept and the day before
+      it isn't.
+    model: int_city_day_weather
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('stg_weather__daily')
+        rows:
+          - {city_id: san_francisco, date: '2024-12-27'}
+          - {city_id: san_francisco, date: '2024-12-28'}
+      - input: ref('int_service_requests')
+        rows:
+          - {city_id: san_francisco, created_date: '2024-12-28'}
+      - input: ref('cities')
+        rows:
+          - {city_id: san_francisco, city_name: San Francisco}
+    expect:
+      rows:
+        - {city_id: san_francisco, date: '2024-12-28', request_count: 1}
+
+  - name: weather_counts_do_not_cross_cities
+    description: >
+      Three cities on the same day, with one, two and no requests. Long Beach has none at all, so
+      its count is unknown.
+    model: int_city_day_weather
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('stg_weather__daily')
+        rows:
+          - {city_id: san_francisco, date: '2026-12-15'}
+          - {city_id: sacramento, date: '2026-12-15'}
+          - {city_id: long_beach, date: '2026-12-15'}
+      - input: ref('int_service_requests')
+        rows:
+          - {city_id: san_francisco, created_date: '2026-12-15'}
+          - {city_id: sacramento, created_date: '2026-12-15'}
+          - {city_id: sacramento, created_date: '2026-12-15'}
+      - input: ref('cities')
+        rows:
+          - {city_id: san_francisco, city_name: San Francisco}
+          - {city_id: sacramento, city_name: Sacramento}
+          - {city_id: long_beach, city_name: Long Beach}
+    expect:
+      rows:
+        - {city_id: san_francisco, date: '2026-12-15', city_name: San Francisco, request_count: 1}
+        - {city_id: sacramento, date: '2026-12-15', city_name: Sacramento, request_count: 2}
+        - {city_id: long_beach, date: '2026-12-15', city_name: Long Beach, request_count: null}
+
+  - name: weather_keeps_a_day_for_a_city_that_is_not_in_the_seed_yet
+    description: The rows come from the weather, so a missing name doesn't drop the day.
+    model: int_city_day_weather
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('stg_weather__daily')
+        rows:
+          - {city_id: los_angeles, date: '2026-12-15'}
+      - input: ref('int_service_requests')
+        rows:
+          - {city_id: san_francisco, created_date: '2026-12-15'}
+      - input: ref('cities')
+        rows:
+          - {city_id: san_francisco, city_name: San Francisco}
+    expect:
+      rows:
+        - {city_id: los_angeles, date: '2026-12-15', city_name: null, request_count: null}

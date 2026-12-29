@@ -6,6 +6,10 @@
 .env
 .env.*
 .dlt/secrets.toml
+# Google service account keys. A second safeguard: keep them outside the project.
+*service-account*.json
+*service_account*.json
+*.key.json
 
 # Python
 .venv/

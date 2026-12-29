@@ -2,22 +2,38 @@
 
 Compares how California cities handle 311 service requests: what people report, how fast each city closes it, and where the backlog builds up.
 
-**Status:** San Francisco runs from the city's API to the final tables, checked on a two-week sample. The full two-year load, the Tableau dashboard, the other cities and the nightly run come next.
+## Status on December 29, 2026
 
-## Cities
+| Part | State |
+|---|---|
+| Loaders for Los Angeles, San Francisco, Sacramento, Long Beach and the weather | Built |
+| dbt models and tests | Built. A build of all four cities over two years passed, into a copy: `data/city_ops.duckdb` still holds only San Francisco |
+| Sending the finished tables to Google Sheets | Script built, never run against Google |
+| Nightly run on GitHub Actions | Drafted, not turned on |
+| Tableau dashboard | Not made. [dashboard/README.md](dashboard/README.md) says how to build it, untested |
+| Change-history table (SCD 2) and Databricks | Not built |
 
-Planned: Los Angeles, San Francisco, Sacramento and Long Beach. Together they have about 7.6 million requests over the last two years.
+Requests made in the two years that build covers:
+
+| City | Requests |
+|---|---|
+| Los Angeles | 4,515,021 |
+| San Francisco | 1,756,371 |
+| Sacramento | 1,184,395 |
+| Long Beach | 141,592 |
+| All four | 7,597,379 |
+
+Each request was checked against its city that day, by number, status, created time and closed time. They all matched, except 87 that Sacramento has since removed and a few that changed or arrived after our pull.
 
 ## How it works
 
-1. **Ingest (bronze):** Python and dlt call each city's public API and save raw Parquet files.
+1. **Ingest (bronze):** Python and dlt call each city's public API, and Open-Meteo for the weather, and save raw Parquet files.
 2. **Clean and combine (silver):** dbt reads those files into DuckDB, cleans each city and puts them in one model.
 3. **Shape (gold):** a small star schema, and wide tables for the dashboard.
-4. **Show:** Tableau Public shows the charts and the map.
+4. **Publish:** a script copies the wide tables to Google Sheets.
+5. **Show:** Tableau Public will read the sheets for the charts and the map.
 
-The loader and the models have tests.
-
-GitHub Actions will run the pipeline every night.
+The loaders, the models and the publish script have tests.
 
 ## Run it
 
@@ -27,42 +43,95 @@ You need [uv](https://docs.astral.sh/uv/). Then, from the project folder:
 uv sync
 ```
 
-To try it on a small sample, load the requests made since a recent date and build from them:
+### Try a small sample
+
+A build needs every city and the weather. Load them into `data/trial`, then build a separate database from those files:
 
 ```bash
-uv run python ingestion/san_francisco.py --since 2026-12-14 --pipeline sf_trial --raw-dir data/trial/raw --state-dir data/trial/state
+uv run python ingestion/san_francisco.py --since 2026-12-14 \
+    --pipeline san_francisco_trial --raw-dir data/trial/raw --state-dir data/trial/state
+uv run python ingestion/los_angeles.py --since 2026-12-14 --system new \
+    --pipeline los_angeles_trial --raw-dir data/trial/raw --state-dir data/trial/state
+uv run python ingestion/los_angeles.py --since 2025-07-01 --system old \
+    --pipeline los_angeles_trial --raw-dir data/trial/raw --state-dir data/trial/state
+uv run python ingestion/sacramento.py --since 2026-12-14 \
+    --pipeline sacramento_trial --raw-dir data/trial/raw --state-dir data/trial/state
+uv run python ingestion/long_beach.py --since 2026-12-14 \
+    --pipeline long_beach_trial --raw-dir data/trial/raw --state-dir data/trial/state
+uv run python ingestion/weather.py --since 2026-12-14 \
+    --pipeline weather_trial --raw-dir data/trial/raw --state-dir data/trial/state
+(cd transform && uv run dbt build --target trial --vars '{raw_path: ../data/trial/raw}')
 ```
 
-```bash
-(cd transform && uv run dbt build --vars '{raw_path: ../data/trial/raw}')
-```
+- Los Angeles's old system took its last request on November 3, 2025, so its sample needs an earlier date. With a later one nothing is saved, and the build fails.
+- Run a second time, the San Francisco, Los Angeles and Sacramento loaders only fetch what changed, so an earlier `--since` doesn't go further back. Use a new `--pipeline` name for that.
 
-For the real thing, load two years and then build. Later runs only fetch what changed.
+### The real load
 
 ```bash
 uv run python ingestion/san_francisco.py
-```
-
-```bash
+uv run python ingestion/los_angeles.py
+uv run python ingestion/sacramento.py
+uv run python ingestion/long_beach.py
+uv run python ingestion/weather.py
 (cd transform && uv run dbt build)
 ```
 
-To test the loader:
+- The first run loads two years. Later runs only fetch what changed. Long Beach and the weather are fetched whole each time.
+- Every loader takes `--since`, `--pipeline`, `--raw-dir` and `--state-dir`. Los Angeles also takes `--system new`, `old` or `both` (the default).
+- Close any DuckDB window open on `data/city_ops.duckdb` first, or dbt can't write to it.
+- Los Angeles starts a new dataset each year. The 2027 one has to be added to `ingestion/los_angeles.py` in January. Until then the loader prints a warning and misses 2027 requests.
+
+### Test
 
 ```bash
-uv run python -m unittest discover -s ingestion/tests -t .
+uv run python -m unittest discover -s ingestion/tests -t .   # the loaders
+uv run python -m unittest publish.tests.test_to_sheets       # the publish script
+(cd transform && uv run dbt build)                           # the models' tests run with every build
 ```
+
+GitHub runs in UTC, and some mistakes about days only show there. So run these again with `TZ=UTC` right before `uv`.
+
+### Send the tables to Google Sheets
+
+This needs a Google service account and one spreadsheet for each table, set up once as [publish/README.md](publish/README.md) describes. After a build:
+
+```bash
+uv run python publish/to_sheets.py
+```
+
+It has been tested against a stand-in for Google, never against Google itself. The biggest table, the map, uses 36.6% of the 10,000,000 cells a spreadsheet holds.
+
+### The nightly run
+
+[docs/automation/nightly.proposed.yml](docs/automation/nightly.proposed.yml) loads everything and builds once a day at 11:17 UTC, and publishes if a Google key is set. It is not on. To turn it on, copy it to `.github/workflows/nightly.yml` on the main branch, then run it by hand once and watch it.
+
+Read the notes at its top first. Sacramento's data terms are still to be read. And the raw files it keeps in the GitHub Actions cache aren't private in a public repository.
+
+Los Angeles raw files made before the loader began cutting departments down still hold people's names. They must be loaded again before any of them is cached or published. The loader only adds files, so first delete `data/raw/los_angeles` and `data/state/los_angeles`, or move them out of `data/raw` and `data/state` altogether. The nightly run caches both folders whole, so a renamed copy left in them would be cached with its names.
 
 ## Where things are
 
 | Folder | What it holds |
 |---|---|
-| `ingestion/` | One dlt script per city |
+| `ingestion/` | One dlt loader for each city, and one for the weather |
 | `transform/` | The dbt project: bronze, silver and gold |
-| `publish/` | Will send the final tables to Google Sheets for Tableau (not built yet) |
-| `dashboard/` | Tableau workbook and screenshots |
+| `publish/` | The script that sends the finished tables to Google Sheets |
+| `dashboard/` | How to build the Tableau dashboard. There's no workbook yet |
 | `data/` | Local data files, kept out of git |
-| `docs/` | Decisions, and notes on each city's data |
+| `docs/` | Which city column feeds each shared one, and the proposed nightly run |
 | `.claude/` | The Claude Code skill and agents used to build the project |
+
+## Data and licences
+
+| Source | Licence |
+|---|---|
+| Los Angeles | CC0 (public domain) |
+| San Francisco | PDDL (public domain) |
+| Long Beach | CC BY 4.0: credit required |
+| Sacramento | The city's own Open Data Terms of Use, still to be read |
+| Weather | [Weather data by Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. The free API is for non-commercial use only |
+
+The credit lines for the dashboard are in [dashboard/README.md](dashboard/README.md).
 
 Goals, decisions and rules are in [CONTEXT.md](CONTEXT.md).

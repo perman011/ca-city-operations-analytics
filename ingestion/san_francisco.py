@@ -18,6 +18,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import dlt
+import pyarrow.parquet as pq
 from dlt.sources.helpers import requests
 
 CITY_ID = "san_francisco"
@@ -166,6 +167,19 @@ def main() -> None:
         destination=dlt.destinations.filesystem(bucket_url=str(args.raw_dir.resolve())),
         dataset_name=CITY_ID,
     )
+    # A run that stopped part way leaves its rows waiting, and dlt would load only those
+    # and never ask for this run's. So load them first: files are only added to, and
+    # nothing is lost. With nothing waiting, this does nothing.
+    earlier = pipeline.run(loader_file_format="parquet")
+    # Counted in the files, as dlt has no row count after a failed write. A file's name
+    # starts with the id of the load that wrote it.
+    left = sum(
+        pq.read_metadata(file).num_rows
+        for load_id in (earlier.loads_ids if earlier else [])
+        for file in (args.raw_dir / CITY_ID / "requests").glob(f"{load_id}.*.parquet")
+    )
+    if left:
+        print(f"{left} rows left by an earlier run were loaded first")
     pipeline.run(
         service_requests(args.since, today + timedelta(days=1)),
         loader_file_format="parquet",

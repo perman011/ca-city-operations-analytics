@@ -5,6 +5,7 @@ with finished as (
         city_name,
         complaint_type,
         cast(date_trunc('month', closed_at) as date) as closed_month,
+        response_hours,
         cast(response_hours as double) as hours
     from {{ ref('int_service_requests') }}
     where response_hours is not null
@@ -18,7 +19,8 @@ select
     case when grouping(closed_month) = 1 then 'Two years' else 'Month' end as period,
     closed_month as month_start,
     count(*) as finished_count,
-    cast(avg(hours) as decimal(12, 2)) as average_response_hours,
+    -- An exact total, so every build rounds a tie the same way (avg over doubles didn't).
+    cast(sum(response_hours) / count(*) as decimal(12, 2)) as average_response_hours,
     cast(median(hours) as decimal(12, 2)) as median_response_hours
 from finished
 group by grouping sets (

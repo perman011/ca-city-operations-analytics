@@ -1,0 +1,38 @@
+version: 2
+
+models:
+  - name: stg_weather__daily
+    description: >
+      One row per city and day, as Open-Meteo last gave it. Temperatures are in Celsius and rain in
+      millimetres. A value the API doesn't have is left empty.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [city_id, date]
+    columns:
+      - name: city_id
+        data_tests: [not_null]
+      - name: date
+        data_tests: [not_null]
+
+unit_tests:
+  - name: weather_staging_takes_the_five_columns_by_name
+    description: >
+      The files also hold dlt's own two columns, and their column order can differ from one load to
+      the next. The second day has no rain figure.
+    model: stg_weather__daily
+    given:
+      - input: source('bronze', 'weather')
+        format: sql
+        rows: |
+          select 'a' as _dlt_id, 13.1 as temperature_max_c, 8.3 as temperature_min_c,
+                 4.5 as precipitation_mm, 'san_francisco' as city_id, date '2026-12-25' as date,
+                 '1798484606.301492' as _dlt_load_id
+          union all
+          select 'b', 12.4, 7.9, null, 'san_francisco', date '2026-12-26', '1798484606.301492'
+    expect:
+      rows:
+        - {city_id: san_francisco, date: '2026-12-25', temperature_max_c: 13.1,
+           temperature_min_c: 8.3, precipitation_mm: 4.5}
+        - {city_id: san_francisco, date: '2026-12-26', temperature_max_c: 12.4,
+           temperature_min_c: 7.9, precipitation_mm: null}

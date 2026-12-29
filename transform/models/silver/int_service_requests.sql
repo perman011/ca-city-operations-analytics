@@ -3,6 +3,12 @@ with requests as (
 
     -- Add each new city's model here with "union all by name".
     select * from {{ ref('stg_san_francisco__requests') }}
+    union all by name
+    select * from {{ ref('stg_long_beach__requests') }}
+    union all by name
+    select * from {{ ref('stg_sacramento__requests') }}
+    union all by name
+    select * from {{ ref('stg_los_angeles__requests') }}
 
 )
 

@@ -73,6 +73,19 @@ models:
       two years. 'All types' rows cover the whole city. Medians are worked out from the requests,
       so don't average them. The first months only hold requests made after history starts.
 
+  - name: fct_daily_weather
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [city_id, date]
+    description: >
+      One row per city and day that has weather, with the number of requests made that day.
+      Temperatures are in Celsius and rain in millimetres. The newest day or two can still rise:
+      cities publish some requests late. The number is empty after a city's newest request.
+    columns:
+      - name: city_name
+        data_tests: [not_null]
+
 unit_tests:
   - name: daily_counts_add_up_by_outcome
     model: fct_daily_city_operations
@@ -86,7 +99,7 @@ unit_tests:
     expect:
       rows:
         - {date_day: '2026-12-15', city_id: sf, city_name: SF, agency: PW, complaint_type: Graffiti,
-           request_count: 4, open_count: 1, closed_count: 2, cancelled_or_duplicate_count: 1,
+           request_count: 4, open_count: 1, closed_count: 2, other_count: 1,
            response_count: 2, response_hours_total: 6.00}
 
   - name: map_shows_every_open_request_and_the_last_30_days
@@ -128,3 +141,18 @@ unit_tests:
         - {complaint_type: All types, period: Month, month_start: '2026-10-01', finished_count: 2, median_response_hours: 1.50, average_response_hours: 1.50}
         - {complaint_type: All types, period: Month, month_start: '2026-11-01', finished_count: 1, median_response_hours: 90.00, average_response_hours: 90.00}
         - {complaint_type: All types, period: Two years, month_start: null, finished_count: 3, median_response_hours: 2.00, average_response_hours: 31.00}
+
+  - name: daily_weather_is_the_silver_rows_as_they_are
+    model: fct_daily_weather
+    given:
+      - input: ref('int_city_day_weather')
+        rows:
+          - {city_id: sf, date: '2026-12-15', temperature_max_c: 13.1, temperature_min_c: 8.3,
+             precipitation_mm: 4.5, city_name: SF, request_count: 2}
+          - {city_id: sf, date: '2026-12-16', city_name: SF, request_count: 0}
+    expect:
+      rows:
+        - {city_id: sf, date: '2026-12-15', temperature_max_c: 13.1, temperature_min_c: 8.3,
+           precipitation_mm: 4.5, city_name: SF, request_count: 2}
+        - {city_id: sf, date: '2026-12-16', temperature_max_c: null, temperature_min_c: null,
+           precipitation_mm: null, city_name: SF, request_count: 0}

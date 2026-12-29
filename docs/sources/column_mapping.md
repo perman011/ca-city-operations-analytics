@@ -15,6 +15,8 @@ The shared columns are described in [CONTEXT.md](../../CONTEXT.md). Column names
 | `neighborhood` | `locator_sr_neigborhood_council_1` | `analysis_neighborhood` | `Neighborhood` | none |
 | `latitude`, `longitude` | `geolocation__latitude__s`, `geolocation__longitude__s` | `lat`, `long` | the point, see below | `geolocation` |
 
+- **Los Angeles departments** go through `transform/seeds/la_departments.csv`, which gives each spelling one name. It is keyed by the text before ` - ` or a tab, as what follows can name a person. The loader saves only that text when the list has it, and `Unlisted` when it doesn't.
+- **Los Angeles neighborhoods** go through `transform/seeds/la_neighborhoods.csv`, which gives each neighborhood council one name. A spelling that isn't listed stays as the city sent it.
 - **Sacramento points:** ask for `outSR=4326`. Without it they arrive in metres, not lat/long.
 - **San Francisco points** are left empty when half of one is missing or it falls outside the city (2 requests in two years).
 - **Districts** become a whole number, or empty:

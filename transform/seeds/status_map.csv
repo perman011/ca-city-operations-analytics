@@ -1,3 +1,29 @@
 city_id,status,outcome
 san_francisco,Open,open
 san_francisco,Closed,closed
+long_beach,New,open
+long_beach,In Progress,open
+long_beach,Closed,closed
+long_beach,Closed Referred,other
+long_beach,Duplicate,other
+long_beach,Cancelled,other
+sacramento,NEW,open
+sacramento,IN PROGRESS,open
+sacramento,CLOSED,closed
+sacramento,Closed,closed
+sacramento,CANCELLED,other
+los_angeles,New,open
+los_angeles,In Progress,open
+los_angeles,Workorder Created,open
+los_angeles,Inspection Required,open
+los_angeles,Open,open
+los_angeles,Pending,open
+los_angeles,Forward,open
+los_angeles,Closed,closed
+los_angeles,Closed Ext-Referred,other
+los_angeles,Cancelled,other
+los_angeles,Reported,other
+los_angeles,Potential Duplicate,other
+los_angeles,Duplicate Confirm,other
+los_angeles,Cannot Complete,other
+los_angeles,Referred Out,other

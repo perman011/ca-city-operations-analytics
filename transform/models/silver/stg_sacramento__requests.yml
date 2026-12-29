@@ -1,0 +1,294 @@
+version: 2
+
+models:
+  - name: stg_sacramento__requests
+    description: One row per Sacramento request, newest version, in the shared columns.
+    columns:
+      - name: service_request_id
+        data_tests: [unique, not_null]
+      - name: is_open
+        description: Empty means a status that isn't in status_map.csv yet.
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+
+unit_tests:
+  - name: sac_keeps_the_newest_version
+    description: >
+      Request 1 has two versions and the later update time wins, though that pull came first.
+      The city can close a request without moving its update time, as with requests 2 and 3.
+      Their two pulls tie on it, and the later pull wins. The winning row is listed second
+      for request 2 and first for request 3, so row order can't stand in for the rule.
+    model: stg_sacramento__requests
+    given:
+      - input: source('bronze', 'sacramento')
+        format: sql
+        rows: |
+          select '261215-0000001' as reference_number,
+                 timestamptz '2026-12-15 18:00:00+00' as date_created,
+                 timestamptz '2026-12-15 20:30:00+00' as date_closed,
+                 timestamptz '2026-12-15 20:30:00+00' as date_updated,
+                 'CLOSED' as public_status,
+                 'Solid Waste / Missed Collection' as category_name,
+                 'District 4' as council_district_number,
+                 'Midtown' as neighborhood,
+                 cast(38.575 as double) as latitude,
+                 cast(-121.48 as double) as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '261215-0000001', timestamptz '2026-12-15 18:00:00+00', null,
+                 timestamptz '2026-12-15 19:00:00+00', 'NEW', 'Solid Waste / Missed Collection',
+                 'District 4', 'Midtown', 38.575, -121.48, '1798500000.0'
+          union all
+          select '261215-0000002', timestamptz '2026-12-15 18:00:00+00', null,
+                 timestamptz '2026-12-15 18:00:00+00', 'NEW', 'Solid Waste / Missed Collection',
+                 'District 4', 'Midtown', 38.575, -121.48, '1798400000.0'
+          union all
+          select '261215-0000002', timestamptz '2026-12-15 18:00:00+00',
+                 timestamptz '2026-12-15 22:00:00+00', timestamptz '2026-12-15 18:00:00+00', 'CLOSED',
+                 'Solid Waste / Missed Collection', 'District 4', 'Midtown', 38.575, -121.48, '1798500000.0'
+          union all
+          select '261215-0000003', timestamptz '2026-12-15 18:00:00+00',
+                 timestamptz '2026-12-15 22:00:00+00', timestamptz '2026-12-15 18:00:00+00', 'CLOSED',
+                 'Solid Waste / Missed Collection', 'District 4', 'Midtown', 38.575, -121.48, '1798500000.0'
+          union all
+          select '261215-0000003', timestamptz '2026-12-15 18:00:00+00', null,
+                 timestamptz '2026-12-15 18:00:00+00', 'NEW', 'Solid Waste / Missed Collection',
+                 'District 4', 'Midtown', 38.575, -121.48, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: sacramento, status: NEW, outcome: open}
+          - {city_id: sacramento, status: CLOSED, outcome: closed}
+    expect:
+      rows:
+        - {service_request_id: '261215-0000001', status: CLOSED, is_open: false, response_hours: 2.50}
+        - {service_request_id: '261215-0000002', status: CLOSED, is_open: false, response_hours: 4.00}
+        - {service_request_id: '261215-0000003', status: CLOSED, is_open: false, response_hours: 4.00}
+
+  - name: sac_counts_days_and_hours_in_california
+    description: >
+      The city sends UTC. Request 1 was made at 23:30 on December 14, which is December 15 in
+      UTC. Request 2 crosses the March clock change (4 real hours, though the clocks show 5)
+      and request 3 the November one (3 real hours, though the clocks show 2). Request 4 was
+      made in summer, when California is 7 hours behind UTC and not 8.
+    model: stg_sacramento__requests
+    given:
+      - input: source('bronze', 'sacramento')
+        format: sql
+        rows: |
+          select '1' as reference_number,
+                 timestamptz '2026-12-15 07:30:00+00' as date_created,
+                 timestamptz '2026-12-15 09:00:00+00' as date_closed,
+                 timestamptz '2026-12-15 09:00:00+00' as date_updated,
+                 'CLOSED' as public_status,
+                 'Graffiti' as category_name,
+                 'District 4' as council_district_number,
+                 'Midtown' as neighborhood,
+                 cast(38.575 as double) as latitude,
+                 cast(-121.48 as double) as longitude,
+                 '1798500000.0' as _dlt_load_id
+          union all
+          select '2', timestamptz '2026-03-08 07:00:00+00', timestamptz '2026-03-08 11:00:00+00',
+                 timestamptz '2026-03-08 11:00:00+00', 'CLOSED', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+          union all
+          select '3', timestamptz '2026-11-01 07:30:00+00', timestamptz '2026-11-01 10:30:00+00',
+                 timestamptz '2026-11-01 10:30:00+00', 'CLOSED', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+          union all
+          select '4', timestamptz '2026-07-01 06:30:00+00', null,
+                 timestamptz '2026-07-01 07:15:00+00', 'NEW', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: sacramento, status: NEW, outcome: open}
+          - {city_id: sacramento, status: CLOSED, outcome: closed}
+    expect:
+      rows:
+        - {service_request_id: '1', created_at: '2026-12-14 23:30:00', created_date: '2026-12-14',
+           closed_at: '2026-12-15 01:00:00', source_updated_at: '2026-12-15 01:00:00', response_hours: 1.50}
+        - {service_request_id: '2', created_at: '2026-03-07 23:00:00', created_date: '2026-03-07',
+           closed_at: '2026-03-08 04:00:00', source_updated_at: '2026-03-08 04:00:00', response_hours: 4.00}
+        - {service_request_id: '3', created_at: '2026-11-01 00:30:00', created_date: '2026-11-01',
+           closed_at: '2026-11-01 02:30:00', source_updated_at: '2026-11-01 02:30:00', response_hours: 3.00}
+        - {service_request_id: '4', created_at: '2026-06-30 23:30:00', created_date: '2026-06-30',
+           closed_at: null, source_updated_at: '2026-07-01 00:15:00', response_hours: null}
+
+  - name: sac_gives_a_response_time_only_to_finished_requests_that_make_sense
+    description: >
+      Only a CLOSED request gets hours, and only with a closing time that isn't before the
+      request was made. Request 3 is CLOSED with no closing time, so it is still not open.
+      Requests 5 to 7 have a closing time but aren't finished work. Another city's status of
+      the same name must not count.
+    model: stg_sacramento__requests
+    given:
+      - input: source('bronze', 'sacramento')
+        format: sql
+        rows: |
+          select '1' as reference_number,
+                 timestamptz '2026-12-15 18:00:00+00' as date_created,
+                 timestamptz '2026-12-15 20:30:00+00' as date_closed,
+                 timestamptz '2026-12-15 20:30:00+00' as date_updated,
+                 'CLOSED' as public_status,
+                 'Graffiti' as category_name,
+                 'District 4' as council_district_number,
+                 'Midtown' as neighborhood,
+                 cast(38.575 as double) as latitude,
+                 cast(-121.48 as double) as longitude,
+                 '1798500000.0' as _dlt_load_id
+          union all -- closed an hour before it was made
+          select '2', timestamptz '2026-12-15 18:00:00+00', timestamptz '2026-12-15 17:00:00+00',
+                 timestamptz '2026-12-15 20:30:00+00', 'CLOSED', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+          union all -- no closing time
+          select '3', timestamptz '2026-12-15 18:00:00+00', null,
+                 timestamptz '2026-12-15 20:30:00+00', 'CLOSED', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+          union all -- closed the instant it was made
+          select '4', timestamptz '2026-12-15 18:00:00+00', timestamptz '2026-12-15 18:00:00+00',
+                 timestamptz '2026-12-15 20:30:00+00', 'CLOSED', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+          union all
+          select '5', timestamptz '2026-12-15 18:00:00+00', timestamptz '2026-12-15 20:30:00+00',
+                 timestamptz '2026-12-15 20:30:00+00', 'CANCELLED', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+          union all
+          select '6', timestamptz '2026-12-15 18:00:00+00', timestamptz '2026-12-15 20:30:00+00',
+                 timestamptz '2026-12-15 20:30:00+00', 'NEW', 'Graffiti', 'District 4', 'Midtown',
+                 38.575, -121.48, '1798500000.0'
+          union all
+          select '7', timestamptz '2026-12-15 18:00:00+00', timestamptz '2026-12-15 20:30:00+00',
+                 timestamptz '2026-12-15 20:30:00+00', 'IN PROGRESS', 'Graffiti', 'District 4',
+                 'Midtown', 38.575, -121.48, '1798500000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: sacramento, status: NEW, outcome: open}
+          - {city_id: sacramento, status: IN PROGRESS, outcome: open}
+          - {city_id: sacramento, status: CLOSED, outcome: closed}
+          - {city_id: sacramento, status: CANCELLED, outcome: other}
+          - {city_id: san_francisco, status: NEW, outcome: other}
+    expect:
+      rows:
+        - {service_request_id: '1', status: CLOSED, is_open: false,
+           closed_at: '2026-12-15 12:30:00', response_hours: 2.50}
+        - {service_request_id: '2', status: CLOSED, is_open: false,
+           closed_at: '2026-12-15 09:00:00', response_hours: null}
+        - {service_request_id: '3', status: CLOSED, is_open: false,
+           closed_at: null, response_hours: null}
+        - {service_request_id: '4', status: CLOSED, is_open: false,
+           closed_at: '2026-12-15 10:00:00', response_hours: 0.00}
+        - {service_request_id: '5', status: CANCELLED, is_open: false,
+           closed_at: '2026-12-15 12:30:00', response_hours: null}
+        - {service_request_id: '6', status: NEW, is_open: true,
+           closed_at: '2026-12-15 12:30:00', response_hours: null}
+        - {service_request_id: '7', status: IN PROGRESS, is_open: true,
+           closed_at: '2026-12-15 12:30:00', response_hours: null}
+
+  - name: sac_reads_the_district_number_and_keeps_only_points_in_the_county
+    description: >
+      "District 4" is district 4. Non City, and anything that isn't exactly District 1 to
+      District 8, is left empty. A point needs both halves inside the box around the county
+      (its edges count), or both are left empty.
+    model: stg_sacramento__requests
+    given:
+      - input: source('bronze', 'sacramento')
+        format: sql
+        rows: |
+          select '1' as reference_number,
+                 timestamptz '2026-12-15 18:00:00+00' as date_created,
+                 cast(null as timestamptz) as date_closed,
+                 timestamptz '2026-12-15 18:00:00+00' as date_updated,
+                 'NEW' as public_status,
+                 'Graffiti' as category_name,
+                 'District 4' as council_district_number,
+                 'Midtown' as neighborhood,
+                 cast(38.581572 as double) as latitude,
+                 cast(-121.494396 as double) as longitude,
+                 '1798500000.0' as _dlt_load_id
+          union all -- the box's south-west corner
+          select '2', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', 'District 1', 'Midtown', 38.2, -121.9, '1798500000.0'
+          union all -- the box's north-east corner
+          select '3', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', 'District 8', 'Midtown', 38.9, -121.0, '1798500000.0'
+          union all -- Los Angeles
+          select '4', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', 'Non City', 'Midtown', 34.052, -118.244, '1798500000.0'
+          union all -- only just south
+          select '5', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', 'District 9', 'Midtown', 38.199, -121.5, '1798500000.0'
+          union all -- only just north
+          select '6', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', 'District 10', 'Midtown', 38.901, -121.5, '1798500000.0'
+          union all -- only just west
+          select '7', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', 'County District 4', 'Midtown', 38.5, -121.901, '1798500000.0'
+          union all -- only just east
+          select '8', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', 'District 0', 'Midtown', 38.5, -120.999, '1798500000.0'
+          union all -- no longitude
+          select '9', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', null, 'Midtown', 38.5, null, '1798500000.0'
+          union all -- no latitude
+          select '10', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'NEW', 'Graffiti', '', 'Midtown', null, -121.5, '1798500000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: sacramento, status: NEW, outcome: open}
+    expect:
+      rows:
+        - {service_request_id: '1', district: 4, latitude: 38.582, longitude: -121.494}
+        - {service_request_id: '2', district: 1, latitude: 38.200, longitude: -121.900}
+        - {service_request_id: '3', district: 8, latitude: 38.900, longitude: -121.000}
+        - {service_request_id: '4', district: null, latitude: null, longitude: null}
+        - {service_request_id: '5', district: null, latitude: null, longitude: null}
+        - {service_request_id: '6', district: null, latitude: null, longitude: null}
+        - {service_request_id: '7', district: null, latitude: null, longitude: null}
+        - {service_request_id: '8', district: null, latitude: null, longitude: null}
+        - {service_request_id: '9', district: null, latitude: null, longitude: null}
+        - {service_request_id: '10', district: null, latitude: null, longitude: null}
+
+  - name: sac_carries_names_across_and_leaves_blank_and_unpublished_columns_empty
+    description: >
+      The city publishes no department. A neighborhood loses its outer spaces, and a blank
+      neighborhood or category is left empty. The load number becomes the Pacific time we
+      pulled the row.
+    model: stg_sacramento__requests
+    given:
+      - input: source('bronze', 'sacramento')
+        format: sql
+        rows: |
+          select '1' as reference_number,
+                 timestamptz '2026-12-15 18:00:00+00' as date_created,
+                 cast(null as timestamptz) as date_closed,
+                 timestamptz '2026-12-16 16:30:00+00' as date_updated,
+                 'IN PROGRESS' as public_status,
+                 'Parking / Abandoned Vehicle' as category_name,
+                 'District 4' as council_district_number,
+                 '  Old Sacramento ' as neighborhood,
+                 cast(38.575 as double) as latitude,
+                 cast(-121.48 as double) as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '2', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'IN PROGRESS', '', 'District 4', '   ', 38.575, -121.48, '1798400000.0'
+          union all
+          select '3', timestamptz '2026-12-15 18:00:00+00', null, timestamptz '2026-12-15 18:00:00+00',
+                 'IN PROGRESS', '   ', 'District 4', null, 38.575, -121.48, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: sacramento, status: IN PROGRESS, outcome: open}
+    expect:
+      rows:
+        - {city_id: sacramento, source_system: SalesForce311_View, service_request_id: '1',
+           status: IN PROGRESS, complaint_type: Parking / Abandoned Vehicle, agency: null,
+           neighborhood: Old Sacramento, created_at: '2026-12-15 10:00:00', closed_at: null,
+           source_updated_at: '2026-12-16 08:30:00', ingested_at: '2026-12-27 11:33:20'}
+        - {city_id: sacramento, source_system: SalesForce311_View, service_request_id: '2',
+           status: IN PROGRESS, complaint_type: null, agency: null,
+           neighborhood: null, created_at: '2026-12-15 10:00:00', closed_at: null,
+           source_updated_at: '2026-12-15 10:00:00', ingested_at: '2026-12-27 11:33:20'}
+        - {city_id: sacramento, source_system: SalesForce311_View, service_request_id: '3',
+           status: IN PROGRESS, complaint_type: null, agency: null,
+           neighborhood: null, created_at: '2026-12-15 10:00:00', closed_at: null,
+           source_updated_at: '2026-12-15 10:00:00', ingested_at: '2026-12-27 11:33:20'}
