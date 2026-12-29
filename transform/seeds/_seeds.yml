@@ -1,0 +1,38 @@
+version: 2
+
+seeds:
+  - name: status_map
+    description: What each city's status means. open, closed (finished work) or other (neither, such as cancelled, duplicate or referred).
+    columns:
+      - name: outcome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed', 'other']
+  - name: cities
+    columns:
+      - name: city_id
+        data_tests: [unique, not_null]
+  - name: la_departments
+    description: >
+      The one name for each way Los Angeles writes a department, keyed by the text before " - ".
+      A spelling that isn't listed leaves the department empty, so nothing typed by hand, a
+      person's name included, reaches a table. Never add a person's name. The Los Angeles loader
+      reads this list too and saves any other spelling as Unlisted, so never list that word. After
+      adding a spelling, only a full reload fills the rows saved before it: see CONTEXT.md,
+      Still open.
+    columns:
+      - name: spelling
+        data_tests: [unique, not_null]
+      - name: department
+        data_tests: [not_null]
+  - name: la_neighborhoods
+    description: >
+      The one name for each neighborhood council, keyed by how either of Los Angeles's two systems
+      spells it. A spelling that isn't listed stays as the city sent it.
+    columns:
+      - name: spelling
+        data_tests: [unique, not_null]
+      - name: neighborhood
+        data_tests: [not_null]

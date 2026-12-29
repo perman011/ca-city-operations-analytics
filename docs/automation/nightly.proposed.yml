@@ -1,0 +1,90 @@
+# PROPOSED, NOT ACTIVE. GitHub only runs workflows in .github/workflows/, and a safety hook in
+# this project lets only a person add them. Read this file, then turn it on yourself:
+#   cp docs/automation/nightly.proposed.yml .github/workflows/nightly.yml
+#
+# Before you do: the raw files are kept in the GitHub Actions cache. In a public repository, pull
+# requests from forks can read caches made on the default branch, so don't treat them as private.
+# https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching
+# Sacramento's data terms haven't been read yet: settle that first.
+# LA raw files made before the loader cut departments down still hold names: reload them first.
+#
+# Run it by hand the first time, on main, and watch it. A cache saved from another branch isn't
+# seen by the scheduled runs.
+#
+# Loads each city and the weather, rebuilds the tables and sends them to Google Sheets.
+name: Nightly
+
+on:
+  schedule:
+    # 11:17 UTC is 3:17 a.m. Pacific in winter and 4:17 a.m. in summer.
+    - cron: "17 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A second run waits for the first one to finish.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      # Only whether the key is set. The key itself goes to the publish step alone.
+      HAS_GOOGLE_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv has no major tag after v7, so this is the commit of v10.4.2.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - run: uv sync --locked
+
+      # The data files go in the cache only, never in an artifact or a release.
+      # A cache can't be overwritten, so each run saves a new one and restores the newest.
+      - name: Restore the raw files and loader state
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            data/raw
+            data/state
+          key: nightly-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-data-
+
+      - run: uv run python ingestion/san_francisco.py
+      - run: uv run python ingestion/los_angeles.py
+      - run: uv run python ingestion/sacramento.py
+      - run: uv run python ingestion/long_beach.py
+      - run: uv run python ingestion/weather.py
+
+      # Saved before the build, so a failed build or publish doesn't lose the load.
+      - name: Save the raw files and loader state
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            data/raw
+            data/state
+          key: nightly-data-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - run: (cd transform && uv run dbt build)
+
+      - name: Publish to Google Sheets
+        if: env.HAS_GOOGLE_KEY == 'true'
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SHEET_ID_DAILY: ${{ vars.SHEET_ID_DAILY }}
+          SHEET_ID_MAP: ${{ vars.SHEET_ID_MAP }}
+          SHEET_ID_RESPONSE: ${{ vars.SHEET_ID_RESPONSE }}
+          SHEET_ID_WEATHER: ${{ vars.SHEET_ID_WEATHER }}
+        run: |
+          export GOOGLE_SERVICE_ACCOUNT_FILE="$RUNNER_TEMP/google-service-account.json"
+          (umask 077 && printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_SERVICE_ACCOUNT_FILE")
+          unset GOOGLE_SERVICE_ACCOUNT_JSON
+          # A repository variable that isn't set arrives empty. Unset it, so its table is skipped.
+          for name in SHEET_ID_DAILY SHEET_ID_MAP SHEET_ID_RESPONSE SHEET_ID_WEATHER; do
+            [ -n "${!name}" ] || unset "$name"
+          done
+          uv run python publish/to_sheets.py

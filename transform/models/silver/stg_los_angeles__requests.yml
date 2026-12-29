@@ -1,0 +1,652 @@
+version: 2
+
+models:
+  - name: stg_los_angeles__requests
+    description: >
+      One row per Los Angeles request, newest version, in the shared columns. The city has two
+      311 systems with different column names, and both come together here.
+    columns:
+      - name: service_request_id
+        data_tests: [unique, not_null]
+      - name: is_open
+        description: Empty means a status that isn't in status_map.csv yet.
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+
+unit_tests:
+  - name: la_puts_both_systems_into_the_shared_columns
+    description: >
+      One request from each system. The times are already Pacific, so they come across as the
+      city sent them. The department loses what follows " - ", a neighborhood gets its one name,
+      and the load number becomes the Pacific time we pulled the row.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select '00000001' as casenumber,
+                 'Closed' as status,
+                 'Graffiti Removal' as type,
+                 'OCB - Normal Cases' as department_name,
+                 '14' as council_district,
+                 '  BOYLE HEIGHTS NC ' as neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate,
+                 timestamp '2026-12-15 12:30:00' as closeddate,
+                 timestamp '2026-12-16 08:30:00' as systemmodstamp,
+                 cast(34.044 as double) as latitude,
+                 cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset,
+                 '1798500000.0' as _dlt_load_id
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select '1-2600000001' as srnumber,
+                 'Open' as status,
+                 'Homeless Encampment' as requesttype,
+                 'LASAN' as owner,
+                 '7' as cd,
+                 ' Sylmar ' as ncname,
+                 timestamp '2025-08-15 09:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2025-08-16 10:00:00' as updateddate,
+                 cast(34.303 as double) as latitude,
+                 cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset,
+                 '1798400000.0' as _dlt_load_id
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: Open, outcome: open}
+          - {city_id: los_angeles, status: Closed, outcome: closed}
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: BOYLE HEIGHTS NC, neighborhood: Boyle Heights}
+          - {spelling: Sylmar, neighborhood: Sylmar}
+    expect:
+      rows:
+        - {city_id: los_angeles, source_system: 2cy6-i7zn, service_request_id: '00000001',
+           created_at: '2026-12-15 10:00:00', created_date: '2026-12-15',
+           closed_at: '2026-12-15 12:30:00', source_updated_at: '2026-12-16 08:30:00',
+           status: Closed, is_open: false, agency: OCB,
+           complaint_type: Graffiti Removal, district: 14, neighborhood: Boyle Heights,
+           latitude: 34.044, longitude: -118.216, response_hours: 2.50,
+           ingested_at: '2026-12-28 15:20:00'}
+        - {city_id: los_angeles, source_system: h73f-gn57, service_request_id: '1-2600000001',
+           created_at: '2025-08-15 09:00:00', created_date: '2025-08-15',
+           closed_at: null, source_updated_at: '2025-08-16 10:00:00',
+           status: Open, is_open: true, agency: LASAN,
+           complaint_type: Homeless Encampment, district: 7, neighborhood: Sylmar,
+           latitude: 34.303, longitude: -118.447, response_hours: null,
+           ingested_at: '2026-12-27 11:33:20'}
+
+  - name: la_leaves_blank_values_empty
+    description: A blank type, department, district or neighborhood is left empty, in both systems.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select '00000001' as casenumber,
+                 'New' as status,
+                 '' as type,
+                 '   ' as department_name,
+                 '' as council_district,
+                 '   ' as neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2026-12-15 10:00:00' as systemmodstamp,
+                 cast(34.044 as double) as latitude,
+                 cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset,
+                 '1798500000.0' as _dlt_load_id
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select '1-2600000001' as srnumber,
+                 'Open' as status,
+                 '   ' as requesttype,
+                 '' as owner,
+                 '   ' as cd,
+                 '' as ncname,
+                 timestamp '2025-08-15 09:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2025-08-15 09:00:00' as updateddate,
+                 cast(34.303 as double) as latitude,
+                 cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset,
+                 '1798500000.0' as _dlt_load_id
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: New, outcome: open}
+          - {city_id: los_angeles, status: Open, outcome: open}
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: VOICES NC, neighborhood: Voices}
+          - {spelling: Voices, neighborhood: Voices}
+    expect:
+      rows:
+        - {service_request_id: '00000001', agency: null, complaint_type: null, district: null,
+           neighborhood: null}
+        - {service_request_id: '1-2600000001', agency: null, complaint_type: null, district: null,
+           neighborhood: null}
+
+  - name: la_counts_response_hours_in_real_time_across_clock_changes
+    description: >
+      The times have no zone, but the clock changes still happened. Across the March change the
+      clocks show 5 hours and 4 passed. Across the November one they show 2 and 3 passed. The
+      new system is tried on the 2026 changes and the old one on 2025's.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, 'Closed' as status, 'Graffiti Removal' as type,
+                 'LASAN' as department_name, '14' as council_district,
+                 'VOICES NC' as neighborhood_council, createddate, closeddate,
+                 closeddate as systemmodstamp, cast(34.044 as double) as latitude,
+                 cast(-118.216 as double) as longitude, '2cy6-i7zn' as source_dataset,
+                 '1798500000.0' as _dlt_load_id
+          from (values
+              ('00000001', timestamp '2026-03-07 23:00:00', timestamp '2026-03-08 04:00:00'),
+              ('00000002', timestamp '2026-11-01 00:30:00', timestamp '2026-11-01 02:30:00')
+          ) as t (casenumber, createddate, closeddate)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select srnumber, 'Closed' as status, 'Graffiti Removal' as requesttype, 'OCB' as owner,
+                 '14' as cd, 'Voices' as ncname, createddate, closeddate,
+                 closeddate as updateddate, cast(34.044 as double) as latitude,
+                 cast(-118.216 as double) as longitude, 'h73f-gn57' as source_dataset,
+                 '1798500000.0' as _dlt_load_id
+          from (values
+              ('1-2500000001', timestamp '2025-03-08 23:00:00', timestamp '2025-03-09 04:00:00'),
+              ('1-2500000002', timestamp '2025-11-02 00:30:00', timestamp '2025-11-02 02:30:00')
+          ) as t (srnumber, createddate, closeddate)
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: Closed, outcome: closed}
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: VOICES NC, neighborhood: Voices}
+          - {spelling: Voices, neighborhood: Voices}
+    expect:
+      rows:
+        - {service_request_id: '00000001', created_date: '2026-03-07', response_hours: 4.00}
+        - {service_request_id: '00000002', created_date: '2026-11-01', response_hours: 3.00}
+        - {service_request_id: '1-2500000001', created_date: '2025-03-08', response_hours: 4.00}
+        - {service_request_id: '1-2500000002', created_date: '2025-11-02', response_hours: 3.00}
+
+  - name: la_gives_a_response_time_only_to_finished_requests_that_make_sense
+    description: >
+      Only a finished request gets hours, and only with a closing time that isn't before it was
+      made. Another city's status of the same name must not count.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, status, 'Graffiti Removal' as type, 'LASAN' as department_name,
+                 '14' as council_district, 'VOICES NC' as neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate, closeddate,
+                 timestamp '2026-12-15 13:00:00' as systemmodstamp,
+                 cast(34.044 as double) as latitude, cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('00000001', 'Closed', timestamp '2026-12-15 12:00:00'),
+              ('00000002', 'Closed', timestamp '2026-12-15 09:00:00'), -- before it was made
+              ('00000003', 'Closed', cast(null as timestamp)),
+              ('00000004', 'Closed', timestamp '2026-12-15 10:00:00'), -- the instant it was made
+              ('00000005', 'Cancelled', timestamp '2026-12-15 12:00:00'),
+              ('00000006', 'In Progress', timestamp '2026-12-15 12:00:00')
+          ) as t (casenumber, status, closeddate)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select '1-2600000001' as srnumber,
+                 'Referred Out' as status,
+                 'Graffiti Removal' as requesttype,
+                 'OCB' as owner,
+                 '14' as cd,
+                 'Voices' as ncname,
+                 timestamp '2025-08-15 09:00:00' as createddate,
+                 timestamp '2025-08-15 11:00:00' as closeddate,
+                 timestamp '2025-08-15 11:00:00' as updateddate,
+                 cast(34.303 as double) as latitude,
+                 cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset,
+                 '1798500000.0' as _dlt_load_id
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: Closed, outcome: closed}
+          - {city_id: los_angeles, status: Cancelled, outcome: other}
+          - {city_id: los_angeles, status: Referred Out, outcome: other}
+          - {city_id: los_angeles, status: In Progress, outcome: open}
+          - {city_id: long_beach, status: In Progress, outcome: other}
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: VOICES NC, neighborhood: Voices}
+          - {spelling: Voices, neighborhood: Voices}
+    expect:
+      rows:
+        - {service_request_id: '00000001', is_open: false, response_hours: 2.00}
+        - {service_request_id: '00000002', is_open: false, response_hours: null}
+        - {service_request_id: '00000003', is_open: false, response_hours: null}
+        - {service_request_id: '00000004', is_open: false, response_hours: 0.00}
+        - {service_request_id: '00000005', is_open: false, response_hours: null}
+        - {service_request_id: '00000006', is_open: true, response_hours: null}
+        - {service_request_id: '1-2600000001', is_open: false, response_hours: null}
+
+  - name: la_gives_each_status_its_outcome
+    description: >
+      Uses the real status_map.csv, with every status either system has been seen to use. Every
+      request has a closing time 2 hours after it was made, so only finished work gets hours. A
+      status that isn't in the map is left empty, which fails the build. dbt can keep the seed
+      rows it read earlier, so after changing the seed run it with --no-partial-parse.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, status, 'Graffiti Removal' as type, 'LASAN' as department_name,
+                 '14' as council_district, 'VOICES NC' as neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate,
+                 timestamp '2026-12-15 12:00:00' as closeddate,
+                 timestamp '2026-12-15 12:00:00' as systemmodstamp,
+                 cast(34.044 as double) as latitude, cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('00000001', 'New'),
+              ('00000002', 'In Progress'),
+              ('00000003', 'Workorder Created'),
+              ('00000004', 'Inspection Required'),
+              ('00000005', 'Closed'),
+              ('00000006', 'Closed Ext-Referred'),
+              ('00000007', 'Cancelled'),
+              ('00000008', 'Reported'),
+              ('00000009', 'Potential Duplicate'),
+              ('00000010', 'Duplicate Confirm'),
+              ('00000011', 'Cannot Complete'),
+              ('00000012', 'A status nobody has mapped')
+          ) as t (casenumber, status)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select srnumber, status, 'Graffiti Removal' as requesttype, 'OCB' as owner,
+                 '14' as cd, 'Voices' as ncname,
+                 timestamp '2025-08-15 10:00:00' as createddate,
+                 timestamp '2025-08-15 12:00:00' as closeddate,
+                 timestamp '2025-08-15 12:00:00' as updateddate,
+                 cast(34.303 as double) as latitude, cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('1-2600000001', 'Open'),
+              ('1-2600000002', 'Pending'),
+              ('1-2600000003', 'Forward'),
+              ('1-2600000004', 'Closed'),
+              ('1-2600000005', 'Cancelled'),
+              ('1-2600000006', 'Referred Out')
+          ) as t (srnumber, status)
+      # No rows here: dbt reads them from seeds/status_map.csv.
+      - input: ref('status_map')
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: VOICES NC, neighborhood: Voices}
+          - {spelling: Voices, neighborhood: Voices}
+    expect:
+      rows:
+        - {service_request_id: '00000001', is_open: true, response_hours: null}
+        - {service_request_id: '00000002', is_open: true, response_hours: null}
+        - {service_request_id: '00000003', is_open: true, response_hours: null}
+        - {service_request_id: '00000004', is_open: true, response_hours: null}
+        - {service_request_id: '00000005', is_open: false, response_hours: 2.00}
+        - {service_request_id: '00000006', is_open: false, response_hours: null}
+        - {service_request_id: '00000007', is_open: false, response_hours: null}
+        - {service_request_id: '00000008', is_open: false, response_hours: null}
+        - {service_request_id: '00000009', is_open: false, response_hours: null}
+        - {service_request_id: '00000010', is_open: false, response_hours: null}
+        - {service_request_id: '00000011', is_open: false, response_hours: null}
+        - {service_request_id: '00000012', is_open: null, response_hours: null}
+        - {service_request_id: '1-2600000001', is_open: true, response_hours: null}
+        - {service_request_id: '1-2600000002', is_open: true, response_hours: null}
+        - {service_request_id: '1-2600000003', is_open: true, response_hours: null}
+        - {service_request_id: '1-2600000004', is_open: false, response_hours: 2.00}
+        - {service_request_id: '1-2600000005', is_open: false, response_hours: null}
+        - {service_request_id: '1-2600000006', is_open: false, response_hours: null}
+
+  - name: la_keeps_only_districts_1_to_15
+    description: >
+      The city has 15 council districts and sends 0 when it doesn't know. Anything that isn't a
+      whole number from 1 to 15 is left empty, so a fraction is never rounded into a district.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, 'New' as status, 'Graffiti Removal' as type,
+                 'LASAN' as department_name, council_district,
+                 'VOICES NC' as neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2026-12-15 10:00:00' as systemmodstamp,
+                 cast(34.044 as double) as latitude, cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('00000001', '1'),
+              ('00000002', '15'),
+              ('00000003', '0'),
+              ('00000004', '16'),
+              ('00000005', '7.5'),
+              ('00000006', cast(null as varchar))
+          ) as t (casenumber, council_district)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select srnumber, 'Open' as status, 'Graffiti Removal' as requesttype, 'OCB' as owner,
+                 cd, 'Voices' as ncname, timestamp '2025-08-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2025-08-15 10:00:00' as updateddate,
+                 cast(34.303 as double) as latitude, cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('1-2600000001', '7'),
+              ('1-2600000002', '07'),
+              ('1-2600000003', 'CD 7'),
+              ('1-2600000004', '0')
+          ) as t (srnumber, cd)
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: New, outcome: open}
+          - {city_id: los_angeles, status: Open, outcome: open}
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: VOICES NC, neighborhood: Voices}
+          - {spelling: Voices, neighborhood: Voices}
+    expect:
+      rows:
+        - {service_request_id: '00000001', district: 1}
+        - {service_request_id: '00000002', district: 15}
+        - {service_request_id: '00000003', district: null}
+        - {service_request_id: '00000004', district: null}
+        - {service_request_id: '00000005', district: null}
+        - {service_request_id: '00000006', district: null}
+        - {service_request_id: '1-2600000001', district: 7}
+        - {service_request_id: '1-2600000002', district: 7}
+        - {service_request_id: '1-2600000003', district: null}
+        - {service_request_id: '1-2600000004', district: null}
+
+  - name: la_keeps_only_points_inside_the_box_around_the_city
+    description: >
+      A point needs both halves inside the box around the city (its edges count), or both are
+      left empty. Points are kept to 3 decimals.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, 'New' as status, 'Graffiti Removal' as type,
+                 'LASAN' as department_name, '14' as council_district,
+                 'VOICES NC' as neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2026-12-15 10:00:00' as systemmodstamp,
+                 cast(lat as double) as latitude, cast(lng as double) as longitude,
+                 '2cy6-i7zn' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('00000001', 34.052235, -118.243683),
+              ('00000002', 33.6, -118.7),   -- the box's south-west corner
+              ('00000003', 34.4, -118.1),   -- the box's north-east corner
+              ('00000004', 33.599, -118.4), -- only just south
+              ('00000005', 34.401, -118.4), -- only just north
+              ('00000006', 34.0, -118.701), -- only just west
+              ('00000007', 34.0, -118.099), -- only just east
+              ('00000008', 34.0, null),     -- no longitude
+              ('00000009', null, -118.4)    -- no latitude
+          ) as t (casenumber, lat, lng)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select srnumber, 'Open' as status, 'Graffiti Removal' as requesttype, 'OCB' as owner,
+                 '14' as cd, 'Voices' as ncname, timestamp '2025-08-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2025-08-15 10:00:00' as updateddate,
+                 cast(lat as double) as latitude, cast(lng as double) as longitude,
+                 'h73f-gn57' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('1-2600000001', 40.714, -74.006), -- New York
+              ('1-2600000002', 34.2, -118.45)
+          ) as t (srnumber, lat, lng)
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: New, outcome: open}
+          - {city_id: los_angeles, status: Open, outcome: open}
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: VOICES NC, neighborhood: Voices}
+          - {spelling: Voices, neighborhood: Voices}
+    expect:
+      rows:
+        - {service_request_id: '00000001', latitude: 34.052, longitude: -118.244}
+        - {service_request_id: '00000002', latitude: 33.600, longitude: -118.700}
+        - {service_request_id: '00000003', latitude: 34.400, longitude: -118.100}
+        - {service_request_id: '00000004', latitude: null, longitude: null}
+        - {service_request_id: '00000005', latitude: null, longitude: null}
+        - {service_request_id: '00000006', latitude: null, longitude: null}
+        - {service_request_id: '00000007', latitude: null, longitude: null}
+        - {service_request_id: '00000008', latitude: null, longitude: null}
+        - {service_request_id: '00000009', latitude: null, longitude: null}
+        - {service_request_id: '1-2600000001', latitude: null, longitude: null}
+        - {service_request_id: '1-2600000002', latitude: 34.200, longitude: -118.450}
+
+  - name: la_gives_each_department_one_name_and_keeps_names_out
+    description: >
+      Uses the real la_departments.csv. What comes before " - " (or a tab) is looked up, a council
+      office is "Council office", and anything not listed is left empty, so a person's name never
+      gets through. The person here is made up.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, 'New' as status, 'Graffiti Removal' as type, department_name,
+                 '14' as council_district, 'VOICES NC' as neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2026-12-15 10:00:00' as systemmodstamp,
+                 cast(34.044 as double) as latitude, cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('00000001', 'LASAN - LSD'),
+              ('00000002', 'LSD'),
+              ('00000003', 'Sanitation / Solids'),
+              ('00000004', 'Street Services Bureau (Public Works)'),
+              ('00000005', 'OCB - Normal Cases'),
+              ('00000006', 'Pat Testperson'),
+              ('00000007', 'Pat Testperson - District Office'),
+              ('00000008', 'CD05 - Pat Testperson'),
+              ('00000009', 'CD7'),
+              ('00000010', 'City Council' || chr(9) || 'District 5: Pat Testperson'),
+              ('00000011', 'A department nobody has listed')
+          ) as t (casenumber, department_name)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select srnumber, 'Open' as status, 'Graffiti Removal' as requesttype, owner,
+                 '14' as cd, 'Voices' as ncname, timestamp '2025-08-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2025-08-15 10:00:00' as updateddate,
+                 cast(34.303 as double) as latitude, cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('1-2600000001', 'LASAN'),
+              ('1-2600000002', 'BSL'),
+              ('1-2600000003', '')
+          ) as t (srnumber, owner)
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: New, outcome: open}
+          - {city_id: los_angeles, status: Open, outcome: open}
+      - input: ref('la_departments')
+      - input: ref('la_neighborhoods')
+    expect:
+      rows:
+        - {service_request_id: '00000001', agency: LASAN}
+        - {service_request_id: '00000002', agency: LASAN}
+        - {service_request_id: '00000003', agency: LASAN}
+        - {service_request_id: '00000004', agency: BSS}
+        - {service_request_id: '00000005', agency: OCB}
+        - {service_request_id: '00000006', agency: null}
+        - {service_request_id: '00000007', agency: null}
+        - {service_request_id: '00000008', agency: Council office}
+        - {service_request_id: '00000009', agency: Council office}
+        - {service_request_id: '00000010', agency: Council office}
+        - {service_request_id: '00000011', agency: null}
+        - {service_request_id: '1-2600000001', agency: LASAN}
+        - {service_request_id: '1-2600000002', agency: BSL}
+        - {service_request_id: '1-2600000003', agency: null}
+
+  - name: la_gives_each_neighborhood_council_one_name_in_both_systems
+    description: >
+      Uses the real la_neighborhoods.csv. The two systems spell a council differently, and both
+      get the same name. A spelling that isn't listed stays as the city sent it, without its
+      outer spaces.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, 'New' as status, 'Graffiti Removal' as type,
+                 'LASAN' as department_name, '14' as council_district, neighborhood_council,
+                 timestamp '2026-12-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2026-12-15 10:00:00' as systemmodstamp,
+                 cast(34.044 as double) as latitude, cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('00000001', 'SYLMAR NC'),
+              ('00000002', '  NOHO WEST NC '),
+              ('00000003', 'COMMUNITY AND NEIGHBORS FOR NINTH DISTRICT UNITY (CANNDU)'),
+              ('00000004', 'FOOTHILL TRAILS DISTRICT NC'),
+              ('00000005', '  A NEW COUNCIL NC ')
+          ) as t (casenumber, neighborhood_council)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select srnumber, 'Open' as status, 'Graffiti Removal' as requesttype, 'OCB' as owner,
+                 '14' as cd, ncname, timestamp '2025-08-15 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate,
+                 timestamp '2025-08-15 10:00:00' as updateddate,
+                 cast(34.303 as double) as latitude, cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset, '1798500000.0' as _dlt_load_id
+          from (values
+              ('1-2600000001', 'Sylmar'),
+              ('1-2600000002', 'North Hollywood West'),
+              ('1-2600000003', 'CANNDU'),
+              ('1-2600000004', 'Foothills Trails District'),
+              ('1-2600000005', 'SHERMAN OAKS NC')
+          ) as t (srnumber, ncname)
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: New, outcome: open}
+          - {city_id: los_angeles, status: Open, outcome: open}
+      - input: ref('la_departments')
+      - input: ref('la_neighborhoods')
+    expect:
+      rows:
+        - {service_request_id: '00000001', neighborhood: Sylmar}
+        - {service_request_id: '00000002', neighborhood: North Hollywood West}
+        - {service_request_id: '00000003', neighborhood: CANNDU}
+        - {service_request_id: '00000004', neighborhood: Foothill Trails District}
+        - {service_request_id: '00000005', neighborhood: A NEW COUNCIL NC}
+        - {service_request_id: '1-2600000001', neighborhood: Sylmar}
+        - {service_request_id: '1-2600000002', neighborhood: North Hollywood West}
+        - {service_request_id: '1-2600000003', neighborhood: CANNDU}
+        - {service_request_id: '1-2600000004', neighborhood: Foothill Trails District}
+        - {service_request_id: '1-2600000005', neighborhood: Sherman Oaks}
+
+  - name: la_keeps_the_newest_version_of_each_request
+    description: >
+      In both systems the later update time wins, though that pull came first, as with the first
+      request of each. When two pulls tie on it, the later pull wins. The winning row is listed
+      second for request 00000002 and first for 00000003, so row order can't stand in for the
+      rule.
+    model: stg_los_angeles__requests
+    given:
+      - input: source('bronze', 'los_angeles')
+        format: sql
+        rows: |
+          select casenumber, status, 'Graffiti Removal' as type, 'LASAN' as department_name,
+                 '14' as council_district, 'VOICES NC' as neighborhood_council,
+                 timestamp '2026-12-14 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate, systemmodstamp,
+                 cast(34.044 as double) as latitude, cast(-118.216 as double) as longitude,
+                 '2cy6-i7zn' as source_dataset, load_id as _dlt_load_id
+          from (values
+              ('00000001', 'Closed', timestamp '2026-12-16 09:00:00', '1798400000.0'),
+              ('00000001', 'New', timestamp '2026-12-15 09:00:00', '1798500000.0'),
+              ('00000002', 'New', timestamp '2026-12-15 09:00:00', '1798400000.0'),
+              ('00000002', 'Closed', timestamp '2026-12-15 09:00:00', '1798500000.0'),
+              ('00000003', 'Closed', timestamp '2026-12-15 09:00:00', '1798500000.0'),
+              ('00000003', 'New', timestamp '2026-12-15 09:00:00', '1798400000.0')
+          ) as t (casenumber, status, systemmodstamp, load_id)
+      - input: source('bronze', 'los_angeles_old')
+        format: sql
+        rows: |
+          select srnumber, status, 'Graffiti Removal' as requesttype, 'OCB' as owner,
+                 '14' as cd, 'Voices' as ncname, timestamp '2025-08-14 10:00:00' as createddate,
+                 cast(null as timestamp) as closeddate, updateddate,
+                 cast(34.303 as double) as latitude, cast(-118.447 as double) as longitude,
+                 'h73f-gn57' as source_dataset, load_id as _dlt_load_id
+          from (values
+              ('1-2600000001', 'Closed', timestamp '2025-08-16 09:00:00', '1798400000.0'),
+              ('1-2600000001', 'Open', timestamp '2025-08-15 09:00:00', '1798500000.0'),
+              ('1-2600000002', 'Open', timestamp '2025-08-15 09:00:00', '1798400000.0'),
+              ('1-2600000002', 'Closed', timestamp '2025-08-15 09:00:00', '1798500000.0')
+          ) as t (srnumber, status, updateddate, load_id)
+      - input: ref('status_map')
+        rows:
+          - {city_id: los_angeles, status: New, outcome: open}
+          - {city_id: los_angeles, status: Open, outcome: open}
+          - {city_id: los_angeles, status: Closed, outcome: closed}
+      - input: ref('la_departments')
+        rows:
+          - {spelling: LASAN, department: LASAN}
+          - {spelling: OCB, department: OCB}
+      - input: ref('la_neighborhoods')
+        rows:
+          - {spelling: VOICES NC, neighborhood: Voices}
+          - {spelling: Voices, neighborhood: Voices}
+    expect:
+      rows:
+        - {service_request_id: '00000001', status: Closed, is_open: false}
+        - {service_request_id: '00000002', status: Closed, is_open: false}
+        - {service_request_id: '00000003', status: Closed, is_open: false}
+        - {service_request_id: '1-2600000001', status: Closed, is_open: false}
+        - {service_request_id: '1-2600000002', status: Closed, is_open: false}

@@ -1,0 +1,21 @@
+select
+    request_key,
+    city_id,
+    source_system,
+    service_request_id,
+    created_date,
+    created_at,
+    closed_at,
+    source_updated_at,
+    status,
+    outcome,
+    is_open,
+    {{ name_key('agency') }} as agency_key,
+    {{ name_key('complaint_type') }} as complaint_type_key,
+    district,
+    neighborhood,
+    latitude,
+    longitude,
+    response_hours,
+    ingested_at
+from {{ ref('int_service_requests') }}

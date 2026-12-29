@@ -6,3 +6,8 @@ city_ops:
       type: duckdb
       path: ../data/city_ops.duckdb
       threads: 4
+    # For sample builds, so they don't replace the real tables.
+    trial:
+      type: duckdb
+      path: ../data/trial/city_ops.duckdb
+      threads: 4

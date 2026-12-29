@@ -17,7 +17,7 @@ Read `CONTEXT.md` first, then the files you were asked to review. If you weren't
 | Open or closed | It comes from the status, never from a missing closed date, and every status in the data is covered |
 | Times | A Pacific time with no time zone hasn't been saved as UTC, and days are counted in Pacific time |
 | Privacy | No names or free text. Unless CONTEXT.md says otherwise, no street addresses, and lat/long rounded to 3 decimals (both still proposed) |
-| Layers | Each staging model covers one city, cities are combined in intermediate, and marts don't read raw files |
+| Layers | Each `stg_` model in `silver/` covers one city, cities are combined in `int_service_requests`, and `gold/` has no joins and reads no raw files |
 | Tests | The request number is tested as unique and never empty |
 
 Then build it from inside `transform/` with `uv run dbt build --select <model>`.

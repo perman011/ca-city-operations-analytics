@@ -1,0 +1,23 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: The Parquet files the loaders save, one folder per city and one for the weather.
+    config:
+      meta:
+        external_location: "read_parquet('{{ var(\"raw_path\") }}/{name}/requests/*.parquet', union_by_name = true)"
+    tables:
+      - name: san_francisco
+      - name: long_beach
+      - name: sacramento
+      - name: los_angeles
+      # Los Angeles's old system names its columns differently, so it has its own folder.
+      - name: los_angeles_old
+        config:
+          meta:
+            external_location: "read_parquet('{{ var(\"raw_path\") }}/los_angeles/old_requests/*.parquet', union_by_name = true)"
+      # Daily weather for every city, so it sits in its own folder.
+      - name: weather
+        config:
+          meta:
+            external_location: "read_parquet('{{ var(\"raw_path\") }}/weather/daily/*.parquet', union_by_name = true)"

@@ -1,0 +1,158 @@
+version: 2
+
+models:
+  - name: dim_city
+    columns:
+      - name: city_id
+        data_tests: [unique, not_null]
+  - name: dim_date
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+  - name: dim_agency
+    columns:
+      - name: agency_key
+        data_tests: [unique, not_null]
+  - name: dim_complaint_type
+    columns:
+      - name: complaint_type_key
+        data_tests: [unique, not_null]
+
+  - name: fct_service_request
+    description: The star's fact table. One row per request, newest version.
+    columns:
+      - name: request_key
+        data_tests: [unique, not_null]
+      - name: city_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_city'), field: city_id}
+      - name: created_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_day}
+      - name: agency_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_agency'), field: agency_key}
+      - name: complaint_type_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_complaint_type'), field: complaint_type_key}
+
+  - name: fct_daily_city_operations
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [date_day, city_id, agency, complaint_type]
+    description: >
+      One row per day created, city, department and type. The counts describe the requests
+      made that day, as they stand now. Average hours = response_hours_total / response_count,
+      after adding both up.
+
+  - name: fct_request_map
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [city_id, latitude, longitude, complaint_type, agency, district, neighborhood, outcome]
+    description: >
+      One row per spot, type and outcome. Every open request, plus everything made in the last
+      30 days. Rows with no point are kept, so the counts stay complete.
+
+  - name: fct_response_times
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [city_id, complaint_type, period, month_start]
+    description: >
+      Hours to finish, by city and type, for each month a request was closed and for the whole
+      two years. 'All types' rows cover the whole city. Medians are worked out from the requests,
+      so don't average them. The first months only hold requests made after history starts.
+
+  - name: fct_daily_weather
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [city_id, date]
+    description: >
+      One row per city and day that has weather, with the number of requests made that day.
+      Temperatures are in Celsius and rain in millimetres. The newest day or two can still rise:
+      cities publish some requests late. The number is empty after a city's newest request.
+    columns:
+      - name: city_name
+        data_tests: [not_null]
+
+unit_tests:
+  - name: daily_counts_add_up_by_outcome
+    model: fct_daily_city_operations
+    given:
+      - input: ref('int_service_requests')
+        rows:
+          - {created_date: '2026-12-15', city_id: sf, city_name: SF, agency: PW, complaint_type: Graffiti, outcome: open}
+          - {created_date: '2026-12-15', city_id: sf, city_name: SF, agency: PW, complaint_type: Graffiti, outcome: closed, response_hours: 2.00}
+          - {created_date: '2026-12-15', city_id: sf, city_name: SF, agency: PW, complaint_type: Graffiti, outcome: closed, response_hours: 4.00}
+          - {created_date: '2026-12-15', city_id: sf, city_name: SF, agency: PW, complaint_type: Graffiti, outcome: other}
+    expect:
+      rows:
+        - {date_day: '2026-12-15', city_id: sf, city_name: SF, agency: PW, complaint_type: Graffiti,
+           request_count: 4, open_count: 1, closed_count: 2, other_count: 1,
+           response_count: 2, response_hours_total: 6.00}
+
+  - name: map_shows_every_open_request_and_the_last_30_days
+    model: fct_request_map
+    overrides:
+      vars: {as_of: '2026-12-28'}
+    given:
+      - input: ref('int_service_requests')
+        rows:
+          # Old but still open: shown.
+          - {city_id: sf, city_name: SF, latitude: 37.800, longitude: -122.441, complaint_type: Graffiti, created_date: '2025-01-05', outcome: open, is_open: true}
+          # Closed, 31 days ago: not shown.
+          - {city_id: sf, city_name: SF, latitude: 37.800, longitude: -122.441, complaint_type: Graffiti, created_date: '2026-11-27', outcome: closed, is_open: false}
+          # Closed, 30 days ago and since: shown, counted together.
+          - {city_id: sf, city_name: SF, latitude: 37.800, longitude: -122.441, complaint_type: Graffiti, created_date: '2026-11-28', outcome: closed, is_open: false}
+          - {city_id: sf, city_name: SF, latitude: 37.800, longitude: -122.441, complaint_type: Graffiti, created_date: '2026-12-15', outcome: closed, is_open: false}
+    expect:
+      rows:
+        - {city_id: sf, latitude: 37.800, longitude: -122.441, outcome: open, request_count: 1,
+           first_created_date: '2025-01-05', last_created_date: '2025-01-05'}
+        - {city_id: sf, latitude: 37.800, longitude: -122.441, outcome: closed, request_count: 2,
+           first_created_date: '2026-11-28', last_created_date: '2026-12-15'}
+
+  - name: response_times_take_medians_from_the_requests_not_from_months
+    model: fct_response_times
+    given:
+      - input: ref('int_service_requests')
+        rows:
+          - {city_id: sf, city_name: SF, complaint_type: Graffiti, closed_at: '2026-10-05 10:00:00', response_hours: 1.00}
+          - {city_id: sf, city_name: SF, complaint_type: Graffiti, closed_at: '2026-10-06 10:00:00', response_hours: 2.00}
+          - {city_id: sf, city_name: SF, complaint_type: Graffiti, closed_at: '2026-11-07 10:00:00', response_hours: 90.00}
+          # Still open, so it has no time to count.
+          - {city_id: sf, city_name: SF, complaint_type: Graffiti, closed_at: null, response_hours: null}
+    expect:
+      rows:
+        - {complaint_type: Graffiti, period: Month, month_start: '2026-10-01', finished_count: 2, median_response_hours: 1.50, average_response_hours: 1.50}
+        - {complaint_type: Graffiti, period: Month, month_start: '2026-11-01', finished_count: 1, median_response_hours: 90.00, average_response_hours: 90.00}
+        - {complaint_type: Graffiti, period: Two years, month_start: null, finished_count: 3, median_response_hours: 2.00, average_response_hours: 31.00}
+        - {complaint_type: All types, period: Month, month_start: '2026-10-01', finished_count: 2, median_response_hours: 1.50, average_response_hours: 1.50}
+        - {complaint_type: All types, period: Month, month_start: '2026-11-01', finished_count: 1, median_response_hours: 90.00, average_response_hours: 90.00}
+        - {complaint_type: All types, period: Two years, month_start: null, finished_count: 3, median_response_hours: 2.00, average_response_hours: 31.00}
+
+  - name: daily_weather_is_the_silver_rows_as_they_are
+    model: fct_daily_weather
+    given:
+      - input: ref('int_city_day_weather')
+        rows:
+          - {city_id: sf, date: '2026-12-15', temperature_max_c: 13.1, temperature_min_c: 8.3,
+             precipitation_mm: 4.5, city_name: SF, request_count: 2}
+          - {city_id: sf, date: '2026-12-16', city_name: SF, request_count: 0}
+    expect:
+      rows:
+        - {city_id: sf, date: '2026-12-15', temperature_max_c: 13.1, temperature_min_c: 8.3,
+           precipitation_mm: 4.5, city_name: SF, request_count: 2}
+        - {city_id: sf, date: '2026-12-16', temperature_max_c: null, temperature_min_c: null,
+           precipitation_mm: null, city_name: SF, request_count: 0}

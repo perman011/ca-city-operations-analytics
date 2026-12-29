@@ -1,2 +1,6 @@
 [runtime]
 dlthub_telemetry = false
+
+[load]
+# Without this, dlt keeps a second copy of every loaded file under data/state.
+delete_completed_jobs = true
