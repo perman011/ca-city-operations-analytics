@@ -27,3 +27,14 @@ los_angeles,Potential Duplicate,other
 los_angeles,Duplicate Confirm,other
 los_angeles,Cannot Complete,other
 los_angeles,Referred Out,other
+chicago,Open,open
+chicago,Completed,closed
+chicago,Canceled,other
+chicago,Duplicate,other
+new_york,Closed,closed
+new_york,In Progress,open
+new_york,Open,open
+new_york,Assigned,open
+new_york,Pending,open
+new_york,Started,open
+new_york,Unspecified,other

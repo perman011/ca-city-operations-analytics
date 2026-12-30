@@ -36,3 +36,12 @@ seeds:
         data_tests: [unique, not_null]
       - name: neighborhood
         data_tests: [not_null]
+  - name: chicago_community_areas
+    description: >
+      The name of each of Chicago's 77 community areas (data.cityofchicago.org, igwz-8jzy), in
+      title case.
+    columns:
+      - name: area_numbe
+        data_tests: [unique, not_null]
+      - name: community
+        data_tests: [not_null]

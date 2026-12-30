@@ -23,7 +23,11 @@ READINGS = {
     (37.77, -122.42): ([13.1, 12.4, 14.0], [8.3, 7.9, 9.2], [4.5, 0.2, 0.0]),  # San Francisco
     (38.58, -121.49): ([11.6, 10.8, 12.5], [3.4, 2.1, 4.8], [6.1, 0.0, 0.3]),  # Sacramento
     (33.77, -118.19): ([18.2, 19.5, 19.9], [8.1, 7.4, 7.7], [0.0, 0.1, 0.0]),  # Long Beach
+    (41.88, -87.63): ([1.4, -2.3, 0.8], [-6.2, -9.1, -5.0], [0.0, 2.4, 0.6]),  # Chicago
+    (40.71, -74.01): ([6.1, 3.9, 4.4], [-0.6, -1.8, -2.7], [3.3, 0.0, 0.0]),  # New York
 }
+# Every city there is weather for, in the order saved() gives them.
+CITIES = ("chicago", "long_beach", "los_angeles", "new_york", "sacramento", "san_francisco")
 
 
 class Clock(datetime):
@@ -63,7 +67,7 @@ class FakeApi:
             "longitude": params["longitude"] + 0.0025,
             "generationtime_ms": 0.11,
             "utc_offset_seconds": -28800,
-            "timezone": "America/Los_Angeles",
+            "timezone": params["timezone"],
             "timezone_abbreviation": "GMT-8",
             "elevation": 87.0,
             "daily_units": {"time": "iso8601"} | {name: units[name] for name in names},
@@ -111,10 +115,17 @@ class Loads(unittest.TestCase):
         described = duckdb.sql(f"describe select * from {self.raw_files()}").fetchall()
         return {name: kind for name, kind, *_ in described}
 
-    def test_asks_for_each_city_s_point_in_pacific_time_up_to_yesterday(self):
+    def test_asks_for_each_city_s_point_in_its_own_time_zone_up_to_yesterday(self):
         self.load("--since", "2026-12-25")
 
-        points = [(34.05, -118.24), (37.77, -122.42), (38.58, -121.49), (33.77, -118.19)]
+        points = [
+            (34.05, -118.24, "America/Los_Angeles"),
+            (37.77, -122.42, "America/Los_Angeles"),
+            (38.58, -121.49, "America/Los_Angeles"),
+            (33.77, -118.19, "America/Los_Angeles"),
+            (41.88, -87.63, "America/Chicago"),
+            (40.71, -74.01, "America/New_York"),
+        ]
         self.assertCountEqual(
             self.api.asked,
             [
@@ -126,25 +137,49 @@ class Loads(unittest.TestCase):
                         "start_date": "2026-12-25",
                         "end_date": "2026-12-27",
                         "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
-                        "timezone": "America/Los_Angeles",
+                        "timezone": time_zone,
                     },
                 )
-                for latitude, longitude in points
+                for latitude, longitude, time_zone in points
             ],
         )
+
+    def test_each_city_is_asked_up_to_its_own_yesterday(self):
+        california = [(34.05, -118.24), (37.77, -122.42), (38.58, -121.49), (33.77, -118.19)]
+        chicago, new_york = (41.88, -87.63), (40.71, -74.01)
+        for label, instant, chicago_ends, new_york_ends in (
+            # 21:30 on the 27th in California, 23:30 in Chicago, 00:30 on the 28th in New York.
+            ("New York has started the 28th", datetime(2026, 12, 28, 5, 30, tzinfo=timezone.utc),
+             "2026-12-26", "2026-12-27"),
+            # 22:30 on the 27th in California, 00:30 on the 28th in Chicago.
+            ("so has Chicago", datetime(2026, 12, 28, 6, 30, tzinfo=timezone.utc),
+             "2026-12-27", "2026-12-27"),
+        ):
+            with self.subTest(label), mock.patch.object(Clock, "instant", instant):
+                self.load("--since", "2026-12-25")
+
+                ends = {
+                    (params["latitude"], params["longitude"]): params["end_date"]
+                    for _, params in self.api.asked
+                }
+                self.assertEqual(
+                    ends,
+                    dict.fromkeys(california, "2026-12-26")
+                    | {chicago: chicago_ends, new_york: new_york_ends},
+                )
 
     def test_by_default_asks_from_two_years_before_today_in_california(self):
         # 19:00 on December 27 in California, already the 28th in UTC.
         with mock.patch.object(Clock, "instant", datetime(2026, 12, 28, 3, 0, tzinfo=timezone.utc)):
             self.load()
 
-        self.assertEqual(self.asked_dates(), [("2024-12-27", "2026-12-26")] * 4)
+        self.assertEqual(self.asked_dates(), [("2024-12-27", "2026-12-26")] * 6)
 
     def test_the_default_on_a_leap_day_starts_on_february_28(self):
         with mock.patch.object(Clock, "instant", datetime(2028, 2, 29, 20, 0, tzinfo=timezone.utc)):
             self.load()
 
-        self.assertEqual(self.asked_dates(), [("2026-02-28", "2028-02-28")] * 4)
+        self.assertEqual(self.asked_dates(), [("2026-02-28", "2028-02-28")] * 6)
 
     def test_since_must_be_before_today_in_california(self):
         # 19:00 on December 27 in California, already the 28th in UTC.
@@ -160,7 +195,7 @@ class Loads(unittest.TestCase):
 
             self.load("--since", "2026-12-26")  # yesterday, the latest day that can be asked for
 
-        self.assertEqual(self.asked_dates(), [("2026-12-26", "2026-12-26")] * 4)
+        self.assertEqual(self.asked_dates(), [("2026-12-26", "2026-12-26")] * 6)
 
     def test_saves_a_row_for_every_city_and_day_with_only_these_columns(self):
         self.load("--since", "2026-12-25")
@@ -169,12 +204,18 @@ class Loads(unittest.TestCase):
         self.assertEqual(
             self.saved(),
             [
+                ("chicago", first, 1.4, -6.2, 0.0),
+                ("chicago", second, -2.3, -9.1, 2.4),
+                ("chicago", third, 0.8, -5.0, 0.6),
                 ("long_beach", first, 18.2, 8.1, 0.0),
                 ("long_beach", second, 19.5, 7.4, 0.1),
                 ("long_beach", third, 19.9, 7.7, 0.0),
                 ("los_angeles", first, 17.0, 5.7, 0.0),
                 ("los_angeles", second, 20.7, 5.2, 0.0),
                 ("los_angeles", third, 20.9, 5.6, 1.2),
+                ("new_york", first, 6.1, -0.6, 3.3),
+                ("new_york", second, 3.9, -1.8, 0.0),
+                ("new_york", third, 4.4, -2.7, 0.0),
                 ("sacramento", first, 11.6, 3.4, 6.1),
                 ("sacramento", second, 10.8, 2.1, 0.0),
                 ("sacramento", third, 12.5, 4.8, 0.3),
@@ -210,7 +251,7 @@ class Loads(unittest.TestCase):
             self.saved(),
             [
                 row
-                for city in ("long_beach", "los_angeles", "sacramento", "san_francisco")
+                for city in CITIES
                 for row in (
                     (city, date(2026, 12, 25), 17.0, 5.7, None),
                     (city, date(2026, 12, 26), None, None, None),
@@ -231,7 +272,7 @@ class Loads(unittest.TestCase):
             self.saved(),
             [
                 row
-                for city in ("long_beach", "los_angeles", "sacramento", "san_francisco")
+                for city in CITIES
                 for row in (
                     (city, date(2026, 12, 25), 1.0, -1.0, 10.0),
                     (city, date(2026, 12, 26), 2.0, -2.0, 11.0),
@@ -243,7 +284,7 @@ class Loads(unittest.TestCase):
     def test_a_reply_without_every_day_asked_for_stops_the_run_and_keeps_what_was_saved(self):
         self.load("--since", "2026-12-25")
         before = self.saved()
-        self.assertEqual(len(before), 12)
+        self.assertEqual(len(before), 18)
 
         for label, sends in (
             ("only the first day", lambda days: days[:1]),
@@ -271,12 +312,12 @@ class Loads(unittest.TestCase):
 
         self.load("--since", "2026-12-25")
 
-        self.assertEqual(len(self.api.asked), 4)  # it asked again for all four cities
+        self.assertEqual(len(self.api.asked), 6)  # it asked again for all six cities
         self.assertEqual(
             self.saved(),
             [
                 (city, date(2026, 12, day), 2.0, 2.0, 2.0)
-                for city in ("long_beach", "los_angeles", "sacramento", "san_francisco")
+                for city in CITIES
                 for day in (25, 26, 27)
             ],
         )

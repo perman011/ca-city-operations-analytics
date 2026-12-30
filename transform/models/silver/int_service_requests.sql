@@ -9,6 +9,10 @@ with requests as (
     select * from {{ ref('stg_sacramento__requests') }}
     union all by name
     select * from {{ ref('stg_los_angeles__requests') }}
+    union all by name
+    select * from {{ ref('stg_chicago__requests') }}
+    union all by name
+    select * from {{ ref('stg_new_york__requests') }}
 
 )
 
