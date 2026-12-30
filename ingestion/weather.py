@@ -4,8 +4,8 @@ Run from the project root, so dlt reads .dlt/config.toml:
 
     uv run python ingestion/weather.py
 
-Every run asks for the whole range again, up to yesterday, and replaces the files. For a
-trial that leaves the real load alone:
+Every run asks for the whole range again, up to each city's own yesterday, and replaces the
+files. For a trial that leaves the real load alone:
 
     uv run python ingestion/weather.py --since 2026-12-01 \\
         --pipeline weather_trial --raw-dir data/trial/raw --state-dir data/trial/state
@@ -20,13 +20,15 @@ import dlt
 from dlt.sources.helpers import requests
 
 URL = "https://archive-api.open-meteo.com/v1/archive"
-TIME_ZONE = "America/Los_Angeles"
-# One point per city: latitude, longitude.
+PACIFIC = "America/Los_Angeles"
+# One point per city: latitude, longitude and time zone. A city's days are its own.
 POINTS = {
-    "los_angeles": (34.05, -118.24),
-    "san_francisco": (37.77, -122.42),
-    "sacramento": (38.58, -121.49),
-    "long_beach": (33.77, -118.19),
+    "los_angeles": (34.05, -118.24, PACIFIC),
+    "san_francisco": (37.77, -122.42, PACIFIC),
+    "sacramento": (38.58, -121.49, PACIFIC),
+    "long_beach": (33.77, -118.19, PACIFIC),
+    "chicago": (41.88, -87.63, "America/Chicago"),
+    "new_york": (40.71, -74.01, "America/New_York"),
 }
 # What the API calls each daily value, and what we call it.
 VALUES = {
@@ -60,10 +62,12 @@ def fetch(params: dict) -> dict:
 
 
 @dlt.resource(name="daily", write_disposition="replace", columns=HINTS)
-def daily_weather(since: date, last_day: date):
+def daily_weather(since: date, now: datetime):
     """One row per city and day. The reply holds one list per value, all in day order."""
-    asked = days_between(since, last_day)
-    for city_id, (latitude, longitude) in POINTS.items():
+    for city_id, (latitude, longitude, time_zone) in POINTS.items():
+        # The last day that has ended where the city is.
+        last_day = now.astimezone(ZoneInfo(time_zone)).date() - timedelta(days=1)
+        asked = days_between(since, last_day)
         daily = fetch(
             {
                 "latitude": latitude,
@@ -71,7 +75,7 @@ def daily_weather(since: date, last_day: date):
                 "start_date": since.isoformat(),
                 "end_date": last_day.isoformat(),
                 "daily": ",".join(VALUES),
-                "timezone": TIME_ZONE,
+                "timezone": time_zone,
             }
         )["daily"]
         # These rows replace the saved ones, so a reply with days missing must not get through.
@@ -88,7 +92,9 @@ def daily_weather(since: date, last_day: date):
 
 
 def main() -> None:
-    today = datetime.now(ZoneInfo(TIME_ZONE)).date()
+    # --since and its default go by California's date, which is never ahead of the other cities'.
+    now = datetime.now(ZoneInfo(PACIFIC))
+    today = now.date()
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--since", type=date.fromisoformat, default=two_years_before(today),
@@ -110,7 +116,7 @@ def main() -> None:
     # downloading again.
     pipeline.abort_packages()
     pipeline.run(
-        daily_weather(args.since, today - timedelta(days=1)),
+        daily_weather(args.since, now),
         loader_file_format="parquet",
     )
     rows = pipeline.last_trace.last_normalize_info.row_counts.get("daily", 0)

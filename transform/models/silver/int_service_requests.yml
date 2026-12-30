@@ -34,6 +34,10 @@ unit_tests:
         rows: []
       - input: ref('stg_los_angeles__requests')
         rows: []
+      - input: ref('stg_chicago__requests')
+        rows: []
+      - input: ref('stg_new_york__requests')
+        rows: []
       - input: ref('status_map')
         rows:
           - {city_id: san_francisco, status: Closed, outcome: closed}
@@ -49,9 +53,10 @@ unit_tests:
 
   - name: int_keeps_cities_apart_that_share_a_request_number
     description: >
-      All four cities have a request number 100. The status map here is made up: the same word,
-      Closed, means finished work in San Francisco and a cancelled request in Long Beach. So a
-      lookup that forgets the city would give a request two rows, or the other city's outcome.
+      San Francisco, Long Beach, Sacramento and Los Angeles each have a request number 100. The
+      status map here is made up: the same word, Closed, means finished work in San Francisco and a
+      cancelled request in Long Beach. So a lookup that forgets the city would give a request two
+      rows, or the other city's outcome.
     model: int_service_requests
     overrides:
       vars: {as_of: '2026-12-28'}
@@ -68,6 +73,10 @@ unit_tests:
       - input: ref('stg_los_angeles__requests')
         rows:
           - {city_id: los_angeles, service_request_id: '100', created_date: '2026-12-15', status: Open}
+      - input: ref('stg_chicago__requests')
+        rows: []
+      - input: ref('stg_new_york__requests')
+        rows: []
       - input: ref('status_map')
         rows:
           - {city_id: san_francisco, status: Closed, outcome: closed}

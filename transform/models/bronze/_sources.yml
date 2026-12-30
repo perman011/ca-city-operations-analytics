@@ -11,6 +11,8 @@ sources:
       - name: long_beach
       - name: sacramento
       - name: los_angeles
+      - name: chicago
+      - name: new_york
       # Los Angeles's old system names its columns differently, so it has its own folder.
       - name: los_angeles_old
         config:

@@ -14,8 +14,10 @@ Goals, decisions and rules are in the project context:
 | Load Los Angeles | `uv run python ingestion/los_angeles.py` (`--system new`, `old` or `both`) |
 | Load Sacramento | `uv run python ingestion/sacramento.py` |
 | Load Long Beach | `uv run python ingestion/long_beach.py` |
+| Load Chicago | `uv run python ingestion/chicago.py` |
+| Load New York | `uv run python ingestion/new_york.py` |
 | Load the weather | `uv run python ingestion/weather.py` |
-| Try a small sample | run all five loaders with `--since <date> --pipeline <loader>_trial --raw-dir data/trial/raw --state-dir data/trial/state` (Los Angeles: `--system new`, then `--system old --since 2025-07-01`), then `dbt build --target trial --vars '{raw_path: ../data/trial/raw}'` |
+| Try a small sample | run all seven loaders with `--since <date> --pipeline <loader>_trial --raw-dir data/trial/raw --state-dir data/trial/state` (Los Angeles: `--system new`, then `--system old --since 2025-07-01`), then `dbt build --target trial --vars '{raw_path: ../data/trial/raw}'` |
 | Test the loaders | `uv run python -m unittest discover -s ingestion/tests -t .` |
 | Test the publish script | `uv run python -m unittest publish.tests.test_to_sheets` |
 | Check the database connection | `cd transform && uv run dbt debug` |

@@ -1,0 +1,247 @@
+version: 2
+
+models:
+  - name: stg_chicago__requests
+    description: >
+      One row per Chicago request, newest version, in the shared columns. Its times and days are
+      Chicago's own, not Pacific (proposed).
+    columns:
+      - name: service_request_id
+        data_tests: [unique, not_null]
+      - name: is_open
+        description: Empty means a status that isn't in status_map.csv yet.
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+
+unit_tests:
+  - name: chi_keeps_the_newest_version_and_cleans_it
+    description: >
+      Request 1 has two versions and crosses the March clock change (4 real hours, not 5).
+      Request 2 was made just after midnight in Chicago, which is the day before in California,
+      and has no department, ward, community area or point. Request 3 was pulled twice with the
+      same update time, so the later pull wins. Request 4 has a ward and a community area that
+      don't exist. Request 5 has a point north of the city and request 6 half a point.
+    model: stg_chicago__requests
+    given:
+      - input: source('bronze', 'chicago')
+        format: sql
+        rows: |
+          select 'SR26-00000001' as sr_number,
+                 'Pothole in Street Complaint' as sr_type,
+                 'Open' as status,
+                 false as "duplicate",
+                 timestamp '2026-03-07 23:00:00' as created_date,
+                 cast(null as timestamp) as closed_date,
+                 timestamp '2026-03-07 23:00:00' as last_modified_date,
+                 'CDOT - Department of Transportation' as owner_department,
+                 '42' as ward,
+                 '32' as community_area,
+                 41.878 as latitude,
+                 -87.630 as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select 'SR26-00000001', 'Pothole in Street Complaint', 'Completed', false,
+                 timestamp '2026-03-07 23:00:00', timestamp '2026-03-08 04:00:00',
+                 timestamp '2026-03-08 04:00:00', 'CDOT - Department of Transportation',
+                 '42', '32', 41.878, -87.630, '1798400000.0'
+          union all
+          select 'SR26-00000002', 'Graffiti Removal Request', 'Open', false,
+                 timestamp '2026-12-15 00:30:00', null, timestamp '2026-12-15 00:30:00',
+                 '', null, null, null, null, '1798400000.0'
+          union all
+          select 'SR26-00000003', 'Tree Emergency', 'Open', false,
+                 timestamp '2026-12-15 08:00:00', null, timestamp '2026-12-15 08:00:00',
+                 'Streets and Sanitation', '1', '32', 41.878, -87.630, '1798400000.0'
+          union all
+          select 'SR26-00000003', 'Tree Emergency', 'Open', false,
+                 timestamp '2026-12-15 08:00:00', null, timestamp '2026-12-15 08:00:00',
+                 'Streets and Sanitation', '2', '32', 41.878, -87.630, '1798500000.0'
+          union all
+          select 'SR26-00000004', 'Graffiti Removal Request', 'Open', false,
+                 timestamp '2026-06-29 09:00:00', null, timestamp '2026-06-29 09:00:00',
+                 'Streets and Sanitation', '51', '0', 41.878, -87.630, '1798400000.0'
+          union all
+          select 'SR26-00000005', 'Graffiti Removal Request', 'Open', false,
+                 timestamp '2026-06-29 09:00:00', null, timestamp '2026-06-29 09:00:00',
+                 'Streets and Sanitation', '50', '77', 42.200, -87.660, '1798400000.0'
+          union all
+          select 'SR26-00000006', 'Graffiti Removal Request', 'Open', false,
+                 timestamp '2026-06-29 09:00:00', null, timestamp '2026-06-29 09:00:00',
+                 'Streets and Sanitation', '1', '32', 41.878, null, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: chicago, status: Open, outcome: open}
+          - {city_id: chicago, status: Completed, outcome: closed}
+          - {city_id: chicago, status: Duplicate, outcome: other}
+      - input: ref('chicago_community_areas')
+        rows:
+          - {area_numbe: 32, community: Loop}
+          - {area_numbe: 77, community: Edgewater}
+    expect:
+      rows:
+        - {service_request_id: SR26-00000001, status: Completed, is_open: false,
+           agency: CDOT - Department of Transportation, district: 42, neighborhood: Loop,
+           latitude: 41.878, longitude: -87.630, created_date: '2026-03-07', response_hours: 4.00}
+        - {service_request_id: SR26-00000002, status: Open, is_open: true, agency: null,
+           district: null, neighborhood: null, latitude: null, longitude: null,
+           created_date: '2026-12-15', response_hours: null}
+        - {service_request_id: SR26-00000003, status: Open, is_open: true,
+           agency: Streets and Sanitation, district: 2, neighborhood: Loop, latitude: 41.878,
+           longitude: -87.630, created_date: '2026-12-15', response_hours: null}
+        - {service_request_id: SR26-00000004, status: Open, is_open: true,
+           agency: Streets and Sanitation, district: null, neighborhood: null, latitude: 41.878,
+           longitude: -87.630, created_date: '2026-06-29', response_hours: null}
+        - {service_request_id: SR26-00000005, status: Open, is_open: true,
+           agency: Streets and Sanitation, district: 50, neighborhood: Edgewater, latitude: null,
+           longitude: null, created_date: '2026-06-29', response_hours: null}
+        - {service_request_id: SR26-00000006, status: Open, is_open: true,
+           agency: Streets and Sanitation, district: 1, neighborhood: Loop, latitude: null,
+           longitude: null, created_date: '2026-06-29', response_hours: null}
+
+  - name: chi_leaves_the_place_empty_for_the_two_types_on_a_placeholder_point
+    description: >
+      Information calls and aircraft noise complaints stay counted, with no point, ward or
+      community area. Another kind of request at the same spot keeps its place.
+    model: stg_chicago__requests
+    given:
+      - input: source('bronze', 'chicago')
+        format: sql
+        rows: |
+          select 'SR26-00000001' as sr_number,
+                 '311 INFORMATION ONLY CALL' as sr_type,
+                 'Completed' as status,
+                 false as "duplicate",
+                 timestamp '2026-11-03 10:00:00' as created_date,
+                 timestamp '2026-11-03 10:00:00' as closed_date,
+                 timestamp '2026-11-03 10:30:00' as last_modified_date,
+                 '311 City Services' as owner_department,
+                 '28' as ward,
+                 '28' as community_area,
+                 41.872 as latitude,
+                 -87.680 as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select 'SR26-00000002', 'Aircraft Noise Complaint', 'Completed', false,
+                 timestamp '2026-11-03 10:00:00', timestamp '2026-11-03 10:00:00',
+                 timestamp '2026-11-03 10:30:00', 'Aviation', '41', '76', 41.995, -87.888,
+                 '1798400000.0'
+          union all
+          select 'SR26-00000003', 'Pothole in Street Complaint', 'Completed', false,
+                 timestamp '2026-11-03 10:00:00', timestamp '2026-11-03 11:00:00',
+                 timestamp '2026-11-03 11:00:00', 'CDOT - Department of Transportation', '28', '28',
+                 41.872, -87.680, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: chicago, status: Completed, outcome: closed}
+      - input: ref('chicago_community_areas')
+        rows:
+          - {area_numbe: 28, community: Near West Side}
+          - {area_numbe: 76, community: Airport}
+    expect:
+      rows:
+        - {service_request_id: SR26-00000001, complaint_type: 311 INFORMATION ONLY CALL,
+           district: null, neighborhood: null, latitude: null, longitude: null}
+        - {service_request_id: SR26-00000002, complaint_type: Aircraft Noise Complaint,
+           district: null, neighborhood: null, latitude: null, longitude: null}
+        - {service_request_id: SR26-00000003, complaint_type: Pothole in Street Complaint,
+           district: 28, neighborhood: Near West Side, latitude: 41.872, longitude: -87.680}
+
+  - name: chi_marks_duplicates_and_times_only_finished_requests_that_make_sense
+    description: >
+      Finished in 2 hours. A finished duplicate and an open one, which both become Duplicate.
+      Canceled, closed before it was made, and open with an old closing time.
+    model: stg_chicago__requests
+    given:
+      - input: source('bronze', 'chicago')
+        format: sql
+        rows: |
+          select 'SR26-00000001' as sr_number,
+                 'Tree Emergency' as sr_type,
+                 'Completed' as status,
+                 false as "duplicate",
+                 timestamp '2026-12-15 10:00:00' as created_date,
+                 timestamp '2026-12-15 12:00:00' as closed_date,
+                 timestamp '2026-12-15 12:00:00' as last_modified_date,
+                 'Streets and Sanitation' as owner_department,
+                 '1' as ward,
+                 '32' as community_area,
+                 41.878 as latitude,
+                 -87.630 as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select 'SR26-00000002', 'Tree Emergency', 'Completed', true,
+                 timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 12:00:00',
+                 timestamp '2026-12-15 12:00:00', 'Streets and Sanitation', '1', '32', 41.878,
+                 -87.630, '1798400000.0'
+          union all
+          select 'SR26-00000003', 'Tree Emergency', 'Open', true,
+                 timestamp '2026-12-15 10:00:00', null, timestamp '2026-12-15 12:00:00',
+                 'Streets and Sanitation', '1', '32', 41.878, -87.630, '1798400000.0'
+          union all
+          select 'SR26-00000004', 'Tree Emergency', 'Canceled', false,
+                 timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 12:00:00',
+                 timestamp '2026-12-15 12:00:00', 'Streets and Sanitation', '1', '32', 41.878,
+                 -87.630, '1798400000.0'
+          union all
+          select 'SR26-00000005', 'Tree Emergency', 'Completed', false,
+                 timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 09:00:00',
+                 timestamp '2026-12-15 12:00:00', 'Streets and Sanitation', '1', '32', 41.878,
+                 -87.630, '1798400000.0'
+          union all
+          select 'SR26-00000006', 'Tree Emergency', 'Open', false,
+                 timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 12:00:00',
+                 timestamp '2026-12-15 13:00:00', 'Streets and Sanitation', '1', '32', 41.878,
+                 -87.630, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: chicago, status: Open, outcome: open}
+          - {city_id: chicago, status: Completed, outcome: closed}
+          - {city_id: chicago, status: Canceled, outcome: other}
+          - {city_id: chicago, status: Duplicate, outcome: other}
+      - input: ref('chicago_community_areas')
+        rows:
+          - {area_numbe: 32, community: Loop}
+    expect:
+      rows:
+        - {service_request_id: SR26-00000001, status: Completed, is_open: false, response_hours: 2.00}
+        - {service_request_id: SR26-00000002, status: Duplicate, is_open: false, response_hours: null}
+        - {service_request_id: SR26-00000003, status: Duplicate, is_open: false, response_hours: null}
+        - {service_request_id: SR26-00000004, status: Canceled, is_open: false, response_hours: null}
+        - {service_request_id: SR26-00000005, status: Completed, is_open: false, response_hours: null}
+        - {service_request_id: SR26-00000006, status: Open, is_open: true, response_hours: null}
+
+  - name: chi_carries_times_and_names_across_as_the_city_sent_them
+    description: Times stay Chicago's. The load number becomes the Pacific time we pulled the row.
+    model: stg_chicago__requests
+    given:
+      - input: source('bronze', 'chicago')
+        format: sql
+        rows: |
+          select 'SR26-00000001' as sr_number,
+                 'Garbage Cart Maintenance' as sr_type,
+                 'Completed' as status,
+                 false as "duplicate",
+                 timestamp '2026-12-15 23:30:00' as created_date,
+                 timestamp '2026-12-16 01:00:00' as closed_date,
+                 timestamp '2026-12-16 08:30:00' as last_modified_date,
+                 'Streets and Sanitation' as owner_department,
+                 '42' as ward,
+                 '8' as community_area,
+                 41.894 as latitude,
+                 -87.624 as longitude,
+                 '1798400000.0' as _dlt_load_id
+      - input: ref('status_map')
+        rows:
+          - {city_id: chicago, status: Completed, outcome: closed}
+      - input: ref('chicago_community_areas')
+        rows:
+          - {area_numbe: 8, community: Near North Side}
+    expect:
+      rows:
+        - {city_id: chicago, source_system: v6vf-nfxy, service_request_id: SR26-00000001,
+           created_at: '2026-12-15 23:30:00', created_date: '2026-12-15',
+           closed_at: '2026-12-16 01:00:00', source_updated_at: '2026-12-16 08:30:00',
+           agency: Streets and Sanitation, complaint_type: Garbage Cart Maintenance,
+           district: 42, neighborhood: Near North Side, response_hours: 1.50,
+           ingested_at: '2026-12-27 11:33:20'}

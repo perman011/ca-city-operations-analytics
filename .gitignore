@@ -10,6 +10,19 @@
 *service-account*.json
 *service_account*.json
 *.key.json
+*-key.json
+*_key.json
+# Google names a downloaded key after the project, which here is city-ops.
+city-ops*.json
+client_secret*.json
+credentials*.json
+key.json
+application_default_credentials.json
+secrets.toml
+*.key
+*.pem
+*.p12
+*.pfx
 
 # Python
 .venv/

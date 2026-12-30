@@ -1,0 +1,322 @@
+version: 2
+
+# Every unit test has a request from a later day, as the model leaves the newest day out.
+models:
+  - name: stg_new_york__requests
+    description: >
+      One row per New York request, newest version, in the shared columns, without the newest day
+      in the data, which the city has only just started. Times and days are New York's own, and
+      neighborhood is the community board, as New York publishes no neighborhood (both proposed).
+    columns:
+      - name: service_request_id
+        data_tests: [unique, not_null]
+      - name: is_open
+        description: Empty means a status that isn't in status_map.csv yet.
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+
+unit_tests:
+  - name: nyc_keeps_the_newest_version_and_cleans_it
+    description: >
+      Request 1 has two versions and crosses the March clock change (4 real hours, not 5).
+      Request 2 was pulled twice with the same update time, so the later pull wins. Request 3 has
+      district 0, an unspecified board and a point south of the city. Request 4 has blanks, a board
+      with no number and half a point. Request 5 has district 52, a board that is a park and a
+      point east of the city. Request 6 is on the newest day.
+    model: stg_new_york__requests
+    given:
+      - input: source('bronze', 'new_york')
+        format: sql
+        rows: |
+          select '1' as unique_key,
+                 timestamp '2026-03-07 23:00:00' as created_date,
+                 cast(null as timestamp) as closed_date,
+                 timestamptz '2026-03-08 07:30:00+00' as system_updated_at,
+                 'In Progress' as status,
+                 'Department of Environmental Protection' as agency_name,
+                 'PLUMBING' as complaint_type,
+                 '05' as council_district,
+                 '12 MANHATTAN' as community_board,
+                 cast(40.806 as double) as latitude,
+                 cast(-73.942 as double) as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '1', timestamp '2026-03-07 23:00:00', timestamp '2026-03-08 04:00:00',
+                 timestamptz '2026-03-09 02:30:00+00', 'Closed',
+                 'Department of Environmental Protection', 'PLUMBING', '05', '12 MANHATTAN',
+                 40.806, -73.942, '1798400000.0'
+          union all
+          select '2', timestamp '2026-12-15 08:00:00', null, timestamptz '2026-12-16 02:30:00+00',
+                 'Open', 'New York City Police Department', 'Noise - Residential', '51',
+                 '01 STATEN ISLAND', 40.6, -74.1, '1798400000.0'
+          union all
+          select '2', timestamp '2026-12-15 08:00:00', null, timestamptz '2026-12-16 02:30:00+00',
+                 'Open', 'New York City Police Department', 'Noise - Street/Sidewalk', '51',
+                 '01 STATEN ISLAND', 40.6, -74.1, '1798500000.0'
+          union all
+          select '3', timestamp '2026-12-15 09:00:00', null, timestamptz '2026-12-16 02:30:00+00',
+                 'Assigned', 'Department of Sanitation', 'SNW', '00', '0 Unspecified',
+                 40.4, -74.2, '1798400000.0'
+          union all
+          select '4', timestamp '2026-12-15 09:00:00', null, timestamptz '2026-12-16 02:30:00+00',
+                 'Started', '   ', '', null, 'Unspecified BRONX', 40.85, null, '1798400000.0'
+          union all
+          select '5', timestamp '2026-12-15 09:00:00', null, timestamptz '2026-12-16 02:30:00+00',
+                 'Unspecified', 'Department of Parks and Recreation', 'Maintenance or Facility',
+                 '52', '64 MANHATTAN', 40.78, -73.6, '1798400000.0'
+          union all
+          select '6', timestamp '2026-12-29 01:00:00', null, timestamptz '2026-12-30 02:30:00+00',
+                 'Open', 'Department of Sanitation', 'Graffiti', '05', '12 MANHATTAN',
+                 40.806, -73.942, '1798500000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: new_york, status: Open, outcome: open}
+          - {city_id: new_york, status: In Progress, outcome: open}
+          - {city_id: new_york, status: Assigned, outcome: open}
+          - {city_id: new_york, status: Started, outcome: open}
+          - {city_id: new_york, status: Closed, outcome: closed}
+          - {city_id: new_york, status: Unspecified, outcome: other}
+    expect:
+      rows:
+        - {service_request_id: '1', status: Closed, is_open: false,
+           agency: Department of Environmental Protection, complaint_type: Plumbing,
+           district: 5, neighborhood: Manhattan 12, latitude: 40.806, longitude: -73.942,
+           created_date: '2026-03-07', response_hours: 4.00}
+        - {service_request_id: '2', status: Open, is_open: true,
+           agency: New York City Police Department, complaint_type: Noise - Street/Sidewalk,
+           district: 51, neighborhood: Staten Island 1, latitude: 40.600, longitude: -74.100,
+           created_date: '2026-12-15', response_hours: null}
+        - {service_request_id: '3', status: Assigned, is_open: true,
+           agency: Department of Sanitation, complaint_type: SNW,
+           district: null, neighborhood: null, latitude: null, longitude: null,
+           created_date: '2026-12-15', response_hours: null}
+        - {service_request_id: '4', status: Started, is_open: true,
+           agency: null, complaint_type: null,
+           district: null, neighborhood: null, latitude: null, longitude: null,
+           created_date: '2026-12-15', response_hours: null}
+        - {service_request_id: '5', status: Unspecified, is_open: false,
+           agency: Department of Parks and Recreation, complaint_type: Maintenance or Facility,
+           district: null, neighborhood: Manhattan 64, latitude: null, longitude: null,
+           created_date: '2026-12-15', response_hours: null}
+
+  - name: nyc_gives_each_pair_of_category_spellings_one_spelling
+    description: >
+      The 15 names the city writes two ways, in both spellings, and two names written one way.
+    model: stg_new_york__requests
+    given:
+      - input: source('bronze', 'new_york')
+        format: sql
+        rows: |
+          select number as unique_key,
+                 timestamp '2026-12-15 10:00:00' as created_date,
+                 cast(null as timestamp) as closed_date,
+                 timestamptz '2026-12-16 02:30:00+00' as system_updated_at,
+                 'Open' as status,
+                 'Department of Buildings' as agency_name,
+                 name as complaint_type,
+                 '05' as council_district,
+                 '12 MANHATTAN' as community_board,
+                 cast(40.806 as double) as latitude,
+                 cast(-73.942 as double) as longitude,
+                 '1798400000.0' as _dlt_load_id
+          from (values
+              ('1', 'APPLIANCE'), ('2', 'Appliance'),
+              ('3', 'ASBESTOS'), ('4', 'Asbestos'),
+              ('5', 'DOOR/WINDOW'), ('6', 'Door/Window'),
+              ('7', 'ELECTRIC'), ('8', 'Electric'),
+              ('9', 'ELEVATOR'), ('10', 'Elevator'),
+              ('11', 'FLOORING/STAIRS'), ('12', 'Flooring/Stairs'),
+              ('13', 'GENERAL'), ('14', 'General'),
+              ('15', 'HEAT/HOT WATER'), ('16', 'Heat/Hot Water'),
+              ('17', 'OUTSIDE BUILDING'), ('18', 'Outside Building'),
+              ('19', 'PAINT/PLASTER'), ('20', 'Paint/Plaster'),
+              ('21', 'PLUMBING'), ('22', 'Plumbing'),
+              ('23', 'SAFETY'), ('24', 'Safety'),
+              ('25', 'UNSANITARY CONDITION'), ('26', 'Unsanitary Condition'),
+              ('27', 'WATER LEAK'), ('28', 'Water Leak'),
+              ('29', 'SNW'), ('30', 'Illegal Parking'),
+              ('31', 'Building Marshals office'), ('32', 'Building Marshal''s Office')
+          ) as names(number, name)
+          union all
+          select '99', timestamp '2026-12-16 01:00:00', null, timestamptz '2026-12-17 02:30:00+00',
+                 'Open', 'Department of Buildings', 'Elevator', '05', '12 MANHATTAN',
+                 40.806, -73.942, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: new_york, status: Open, outcome: open}
+    expect:
+      rows:
+        - {service_request_id: '1', complaint_type: Appliance}
+        - {service_request_id: '2', complaint_type: Appliance}
+        - {service_request_id: '3', complaint_type: Asbestos}
+        - {service_request_id: '4', complaint_type: Asbestos}
+        - {service_request_id: '5', complaint_type: Door/Window}
+        - {service_request_id: '6', complaint_type: Door/Window}
+        - {service_request_id: '7', complaint_type: Electric}
+        - {service_request_id: '8', complaint_type: Electric}
+        - {service_request_id: '9', complaint_type: Elevator}
+        - {service_request_id: '10', complaint_type: Elevator}
+        - {service_request_id: '11', complaint_type: Flooring/Stairs}
+        - {service_request_id: '12', complaint_type: Flooring/Stairs}
+        - {service_request_id: '13', complaint_type: General}
+        - {service_request_id: '14', complaint_type: General}
+        - {service_request_id: '15', complaint_type: Heat/Hot Water}
+        - {service_request_id: '16', complaint_type: Heat/Hot Water}
+        - {service_request_id: '17', complaint_type: Outside Building}
+        - {service_request_id: '18', complaint_type: Outside Building}
+        - {service_request_id: '19', complaint_type: Paint/Plaster}
+        - {service_request_id: '20', complaint_type: Paint/Plaster}
+        - {service_request_id: '21', complaint_type: Plumbing}
+        - {service_request_id: '22', complaint_type: Plumbing}
+        - {service_request_id: '23', complaint_type: Safety}
+        - {service_request_id: '24', complaint_type: Safety}
+        - {service_request_id: '25', complaint_type: Unsanitary Condition}
+        - {service_request_id: '26', complaint_type: Unsanitary Condition}
+        - {service_request_id: '27', complaint_type: Water Leak}
+        - {service_request_id: '28', complaint_type: Water Leak}
+        - {service_request_id: '29', complaint_type: SNW}
+        - {service_request_id: '30', complaint_type: Illegal Parking}
+        - {service_request_id: '31', complaint_type: Building Marshal's Office}
+        - {service_request_id: '32', complaint_type: Building Marshal's Office}
+
+  - name: nyc_gives_a_response_time_only_to_finished_requests_that_make_sense
+    description: >
+      Finished in 2 hours, closed before it was made, neither open nor finished, open with a
+      closing time, closed with no closing time, and waiting. Request 9 is on the newest day.
+    model: stg_new_york__requests
+    given:
+      - input: source('bronze', 'new_york')
+        format: sql
+        rows: |
+          select '1' as unique_key,
+                 timestamp '2026-12-15 10:00:00' as created_date,
+                 timestamp '2026-12-15 12:00:00' as closed_date,
+                 timestamptz '2026-12-16 02:30:00+00' as system_updated_at,
+                 'Closed' as status,
+                 'Department of Buildings' as agency_name,
+                 'Elevator' as complaint_type,
+                 '05' as council_district,
+                 '12 MANHATTAN' as community_board,
+                 cast(40.806 as double) as latitude,
+                 cast(-73.942 as double) as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '2', timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 09:00:00',
+                 timestamptz '2026-12-16 02:30:00+00', 'Closed', 'Department of Buildings',
+                 'Elevator', '05', '12 MANHATTAN', 40.806, -73.942, '1798400000.0'
+          union all
+          select '3', timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 12:00:00',
+                 timestamptz '2026-12-16 02:30:00+00', 'Unspecified', 'Department of Buildings',
+                 'Elevator', '05', '12 MANHATTAN', 40.806, -73.942, '1798400000.0'
+          union all
+          select '4', timestamp '2026-12-15 10:00:00', timestamp '2026-12-15 12:00:00',
+                 timestamptz '2026-12-16 02:30:00+00', 'In Progress', 'Department of Buildings',
+                 'Elevator', '05', '12 MANHATTAN', 40.806, -73.942, '1798400000.0'
+          union all
+          select '5', timestamp '2026-12-15 10:00:00', null,
+                 timestamptz '2026-12-16 02:30:00+00', 'Closed', 'Department of Buildings',
+                 'Elevator', '05', '12 MANHATTAN', 40.806, -73.942, '1798400000.0'
+          union all
+          select '6', timestamp '2026-12-15 10:00:00', null,
+                 timestamptz '2026-12-16 02:30:00+00', 'Pending', 'Department of Buildings',
+                 'Elevator', '05', '12 MANHATTAN', 40.806, -73.942, '1798400000.0'
+          union all
+          select '9', timestamp '2026-12-16 01:00:00', null,
+                 timestamptz '2026-12-17 02:30:00+00', 'Pending', 'Department of Buildings',
+                 'Elevator', '05', '12 MANHATTAN', 40.806, -73.942, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: new_york, status: Closed, outcome: closed}
+          - {city_id: new_york, status: Unspecified, outcome: other}
+          - {city_id: new_york, status: In Progress, outcome: open}
+          - {city_id: new_york, status: Pending, outcome: open}
+    expect:
+      rows:
+        - {service_request_id: '1', is_open: false, response_hours: 2.00}
+        - {service_request_id: '2', is_open: false, response_hours: null}
+        - {service_request_id: '3', is_open: false, response_hours: null}
+        - {service_request_id: '4', is_open: true, response_hours: null}
+        - {service_request_id: '5', is_open: false, response_hours: null}
+        - {service_request_id: '6', is_open: true, response_hours: null}
+
+  - name: nyc_leaves_out_the_newest_day
+    description: >
+      The newest day in the data holds requests up to about 2 a.m. only. Everything on it is left
+      out, from midnight on, and the last second of the day before stays.
+    model: stg_new_york__requests
+    given:
+      - input: source('bronze', 'new_york')
+        format: sql
+        rows: |
+          select '1' as unique_key,
+                 timestamp '2026-12-27 23:59:59' as created_date,
+                 cast(null as timestamp) as closed_date,
+                 timestamptz '2026-12-29 02:30:00+00' as system_updated_at,
+                 'Open' as status,
+                 'Department of Buildings' as agency_name,
+                 'Elevator' as complaint_type,
+                 '05' as council_district,
+                 '12 MANHATTAN' as community_board,
+                 cast(40.806 as double) as latitude,
+                 cast(-73.942 as double) as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '2', timestamp '2026-12-28 00:00:00', null, timestamptz '2026-12-29 02:30:00+00',
+                 'Open', 'Department of Buildings', 'Elevator', '05', '12 MANHATTAN',
+                 40.806, -73.942, '1798400000.0'
+          union all
+          select '3', timestamp '2026-12-28 01:59:00', null, timestamptz '2026-12-29 02:30:00+00',
+                 'Open', 'Department of Buildings', 'Elevator', '05', '12 MANHATTAN',
+                 40.806, -73.942, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: new_york, status: Open, outcome: open}
+    expect:
+      rows:
+        - {service_request_id: '1', created_date: '2026-12-27'}
+
+  - name: nyc_carries_times_and_names_across
+    description: >
+      Created and closed times stay as New York sent them. The update time, sent in UTC, becomes
+      New York's, in summer and in winter. The load number becomes the Pacific time we pulled the
+      row.
+    model: stg_new_york__requests
+    given:
+      - input: source('bronze', 'new_york')
+        format: sql
+        rows: |
+          select '1' as unique_key,
+                 timestamp '2026-07-15 10:00:00' as created_date,
+                 timestamp '2026-07-15 12:00:00' as closed_date,
+                 timestamptz '2026-07-16 02:30:00+00' as system_updated_at,
+                 'Closed' as status,
+                 'Department of Sanitation' as agency_name,
+                 'Missed Collection' as complaint_type,
+                 '33' as council_district,
+                 '02 BROOKLYN' as community_board,
+                 cast(40.693 as double) as latitude,
+                 cast(-73.989 as double) as longitude,
+                 '1798400000.0' as _dlt_load_id
+          union all
+          select '2', timestamp '2026-12-15 10:00:00', null, timestamptz '2026-12-16 02:30:00+00',
+                 'Open', 'Department of Sanitation', 'Missed Collection', '33', '02 BROOKLYN',
+                 40.693, -73.989, '1798400000.0'
+          union all
+          select '9', timestamp '2026-12-16 01:00:00', null, timestamptz '2026-12-17 02:30:00+00',
+                 'Open', 'Department of Sanitation', 'Missed Collection', '33', '02 BROOKLYN',
+                 40.693, -73.989, '1798400000.0'
+      - input: ref('status_map')
+        rows:
+          - {city_id: new_york, status: Closed, outcome: closed}
+          - {city_id: new_york, status: Open, outcome: open}
+    expect:
+      rows:
+        - {city_id: new_york, source_system: erm2-nwe9, service_request_id: '1',
+           created_at: '2026-07-15 10:00:00', closed_at: '2026-07-15 12:00:00',
+           source_updated_at: '2026-07-15 22:30:00', complaint_type: Missed Collection,
+           neighborhood: Brooklyn 2, ingested_at: '2026-12-27 11:33:20'}
+        - {city_id: new_york, source_system: erm2-nwe9, service_request_id: '2',
+           created_at: '2026-12-15 10:00:00', closed_at: null,
+           source_updated_at: '2026-12-15 21:30:00', complaint_type: Missed Collection,
+           neighborhood: Brooklyn 2, ingested_at: '2026-12-27 11:33:20'}

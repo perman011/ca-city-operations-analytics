@@ -56,6 +56,8 @@ jobs:
       - run: uv run python ingestion/los_angeles.py
       - run: uv run python ingestion/sacramento.py
       - run: uv run python ingestion/long_beach.py
+      - run: uv run python ingestion/chicago.py
+      - run: uv run python ingestion/new_york.py
       - run: uv run python ingestion/weather.py
 
       # Saved before the build, so a failed build or publish doesn't lose the load.
