@@ -66,6 +66,8 @@ after loading and building. It takes its settings from the repository, under
   it, the nightly run doesn't publish. With [gh](https://cli.github.com), this sets it:
   `gh secret set GOOGLE_SERVICE_ACCOUNT_JSON < your-key-file.json`
 - Variables named `SHEET_ID_DAILY`, `SHEET_ID_MAP`, `SHEET_ID_RESPONSE` and `SHEET_ID_WEATHER`.
+  GitHub shows their values in the run's log, which others can read in a public repository. An ID
+  gives no access by itself, so don't share a sheet with "anyone with the link".
 
 ## Test
 
