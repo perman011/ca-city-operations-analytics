@@ -37,7 +37,7 @@ Tableau guesses each field's type, so check these:
 
 - **Daily.** `city_name` on Rows, SUM(`request_count`) on Columns, sorted bars.
 - Los Angeles 4,515,021, San Francisco 1,756,371, Sacramento 1,184,395, Long Beach 141,592.
-- These aren't per person (there's no population source yet), and Los Angeles's total includes calls that only asked for information.
+- These aren't per person (each city's population is in `dim_city`, but none of the four sheets carries it), and Los Angeles's total includes calls that only asked for information.
 
 ### 2. Which city resolves them fastest?
 

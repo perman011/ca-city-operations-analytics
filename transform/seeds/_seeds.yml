@@ -11,9 +11,17 @@ seeds:
               arguments:
                 values: ['open', 'closed', 'other']
   - name: cities
+    description: >
+      One row per city. population is the US Census Bureau's estimate of the people living inside
+      the city limits on population_date (census.gov/quickfacts, Vintage 2025). A newer estimate
+      comes out each May.
     columns:
       - name: city_id
         data_tests: [unique, not_null]
+      - name: population
+        data_tests: [not_null]
+      - name: population_date
+        data_tests: [not_null]
   - name: la_departments
     description: >
       The one name for each way Los Angeles writes a department, keyed by the text before " - ".

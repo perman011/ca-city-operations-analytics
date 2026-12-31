@@ -9,8 +9,8 @@ Compares how California cities, Chicago and New York handle 311 service requests
 | Loaders for Los Angeles, San Francisco, Sacramento, Long Beach and the weather | Built |
 | Loaders and models for Chicago and New York | Built. Their first full loads and a full build with all six cities passed on December 30 |
 | dbt models and tests | Built. `data/city_ops.duckdb` holds all six cities over two years, and every check passed on December 30 |
-| Sending the finished tables to Google Sheets | Working. On December 29 all four sheets were filled with the four California cities, with row counts matching the database |
-| Nightly run on GitHub Actions | Working: two runs started by hand on December 29 passed. Set to run daily at 11:17 UTC; the Actions tab shows how each run went |
+| Sending the finished tables to Google Sheets | Working. On December 30 all six cities were sent to the four sheets |
+| Nightly run on GitHub Actions | Working. Set to run daily at 11:17 UTC. The first scheduled run passed on December 30, and so did a run with all six cities that day; the Actions tab shows how each run went |
 | Tableau dashboard | On hold. [dashboard/README.md](dashboard/README.md) says how to build it, untested |
 | Change-history table (SCD 2) and Databricks | Not built |
 
@@ -109,13 +109,11 @@ This needs a Google service account and one spreadsheet for each table, set up o
 uv run python publish/to_sheets.py
 ```
 
-Its tests use a stand-in for Google. It first ran against Google on December 29, 2026. The biggest table, the map, used 36.6% of the 10,000,000 cells a spreadsheet holds, with the four California cities. With New York and Chicago too it uses 79% (December 30, 2026), and a busy season could take it to about 92% (an estimate). A sheet that big hasn't been sent to Google yet (see "Still open" in [CONTEXT.md](CONTEXT.md)).
+Its tests use a stand-in for Google. It first ran against Google on December 29, 2026. The biggest table, the map, used 36.6% of the 10,000,000 cells a spreadsheet holds, with the four California cities. With New York and Chicago too it uses 80% (sent to Google on December 30, 2026), and a busy season could take it to about 92% (an estimate, see "Still open" in [CONTEXT.md](CONTEXT.md)).
 
 ### The nightly run
 
 [.github/workflows/nightly.yml](.github/workflows/nightly.yml) loads everything and builds once a day at 11:17 UTC, and sends the tables to Google Sheets. It needs the secret and the four variables listed in [publish/README.md](publish/README.md). To run it by hand, use **Run workflow** on the Actions tab.
-
-It doesn't run the Chicago and New York loaders yet. A person has to add those two lines in the same merge as their models, or the nightly build fails on the missing folders.
 
 Sacramento's data terms are still to be read. The raw files the run keeps in the GitHub Actions cache aren't private in a public repository. And GitHub turns the schedule off after 60 days without activity in the repository.
 

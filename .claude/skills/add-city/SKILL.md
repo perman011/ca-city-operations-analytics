@@ -19,7 +19,7 @@ If the city isn't in the Data sources table in CONTEXT.md, run the `source-scout
 | `transform/models/silver/stg_<city_id>__requests.sql` | One row per request, shared columns only |
 | `transform/models/silver/stg_<city_id>__requests.yml` | Tests |
 | `transform/seeds/status_map.csv` | The city's statuses: `city_id,status,outcome` |
-| `transform/seeds/cities.csv` | The city's name: `city_id,city_name` |
+| `transform/seeds/cities.csv` | The city's name and population: `city_id,city_name,population,population_date` (the Census Bureau's estimate for the city) |
 | `transform/models/silver/int_service_requests.sql` | The city, added with `union all by name` |
 | `transform/models/silver/int_service_requests.yml` | An empty input for the new model in each unit test, or they fail |
 | `ingestion/weather.py` | The city's point, in `POINTS`. A city with no weather fails the build |
