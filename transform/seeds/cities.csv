@@ -1,7 +1,7 @@
-city_id,city_name
-san_francisco,San Francisco
-long_beach,Long Beach
-sacramento,Sacramento
-los_angeles,Los Angeles
-chicago,Chicago
-new_york,New York
+city_id,city_name,population,population_date
+san_francisco,San Francisco,826079,2025-07-01
+long_beach,Long Beach,450469,2025-07-01
+sacramento,Sacramento,536449,2025-07-01
+los_angeles,Los Angeles,3869089,2025-07-01
+chicago,Chicago,2731585,2025-07-01
+new_york,New York,8584629,2025-07-01

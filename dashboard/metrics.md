@@ -58,7 +58,8 @@ week with Christmas or Thanksgiving in it reads low.
 
 ## Not possible yet
 
-- **Requests per 1,000 people**, the fair way to compare cities: there are no population figures yet.
+- **Requests per 1,000 residents in Tableau**: each city's population is in `dim_city`, but in none of the four
+  sheets. Across cities it mostly shows what each city's 311 collects, not which city has more problems.
 - **Backlog as a level over time**: the tables hold only today's status. The proposed change-history table would give
   it. Requests opened against closed each month can be worked out from the close dates, except for Sacramento, where
   about 1 in 20 finished requests have none.

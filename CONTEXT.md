@@ -81,6 +81,7 @@ These are working defaults. Move one up to "Decided" once it's agreed.
 | Save a new raw version of a New York request only when a value other than the city's row stamp changes | The city re-stamps rows that haven't changed |
 | Keep the ZIP code and request channel in the raw files only, for Chicago and New York | They're kept for later work, and nothing above bronze reads them |
 | End `dim_date` on the day after California's today | A city further east can already be on that day, and no time zone is further ahead. A California request dated tomorrow by mistake now passes its date test too |
+| Take each city's population from the Census Bureau's estimate for July 1, 2025, typed into the `cities` seed | It's free and public, and counts the people inside the city limits. A newer estimate comes out each May |
 
 ## How the data flows
 
@@ -106,7 +107,7 @@ dbt reads the Parquet files where they are (bronze) and builds two layers in Duc
 | `fct_response_times` (gold) | One city and type, for a month closed or the whole two years | Which city is fastest |
 | `fct_daily_weather` (gold) | One city and day, up to the city's own yesterday | The weather question. The newest day or two can still rise, since cities publish some requests late. The count is empty after a city's newest request (proposed) |
 
-Lookup tables: `dim_city`, `dim_date`, `dim_agency`, `dim_complaint_type`. Lookup lists (seeds, in `transform/seeds/`): `status_map`, `cities`, `la_departments`, `la_neighborhoods`, `chicago_community_areas`.
+Lookup tables: `dim_city` (with each city's population), `dim_date`, `dim_agency`, `dim_complaint_type`. Lookup lists (seeds, in `transform/seeds/`): `status_map`, `cities`, `la_departments`, `la_neighborhoods`, `chicago_community_areas`.
 
 ## Shared columns
 
@@ -149,10 +150,11 @@ Each source has its own loader in `ingestion/`.
 | Chicago | data.cityofchicago.org: `v6vf-nfxy` | `last_modified_date` | Chicago time, no time zone given |
 | New York | data.cityofnewyork.us: `erm2-nwe9` | `:updated_at` | Eastern, no time zone given. `:updated_at` is UTC |
 | Weather | archive-api.open-meteo.com, one point per city | Not needed, ask by date | The city's own time zone, if you ask for it |
+| Population | census.gov/quickfacts, typed into the `cities` seed by hand | Not loaded. A newer estimate comes out each May | Not needed |
 
 Los Angeles serves two copies of its data that can be a version apart. Before trusting a count, check the reply's `X-SODA2-Data-Out-Of-Date` header.
 
-Licences: Los Angeles is CC0 and San Francisco PDDL, both public domain. Long Beach (CC BY 4.0) and Open-Meteo (CC BY 4.0, free API for non-commercial use only) need credit on the dashboard: the lines are in `dashboard/README.md`. Sacramento has its own terms (see "Still open"). Chicago's terms are unread, and New York's aren't formally confirmed (both under "Still open").
+Licences: Los Angeles is CC0 and San Francisco PDDL, both public domain. Long Beach (CC BY 4.0) and Open-Meteo (CC BY 4.0, free API for non-commercial use only) need credit on the dashboard: the lines are in `dashboard/README.md`. Census population figures are US government work, free to use. Sacramento has its own terms (see "Still open"). Chicago's terms are unread, and New York's aren't formally confirmed (both under "Still open").
 
 ## Open or closed
 
@@ -172,7 +174,7 @@ Decide from the status, never from a missing closed date. On December 29, 2026, 
 
 These are the statuses seen so far. A new one fails the build until it's added. The counts cover requests created in the two years to December 29, 2026. Chicago's and New York's cover requests made December 30, 2024 to December 28, 2026, and matched each city's API. Sacramento writes `CLOSED` and, on 76 requests, `Closed`. Of the old system's open requests, 2,080 were made after March 31, 2025, when the new system had started.
 
-The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`, where outcome is `open`, `closed` (finished work) or `other` (neither, such as cancelled, duplicate or referred). After editing a seed, build once with `dbt --no-partial-parse build`, or a unit test can still see the old rows.
+The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`, where outcome is `open`, `closed` (finished work) or `other` (neither, such as cancelled, duplicate or referred). After editing a seed, build once with `dbt --no-partial-parse build`, or a unit test can still see the old rows. A seed that gained or lost a column also needs `--full-refresh` once on a database built before, or it fails to load.
 
 ## Rules
 
@@ -187,19 +189,17 @@ The list goes in `transform/seeds/status_map.csv` as `city_id, status, outcome`,
 
 ## Next steps
 
-The loaders, the dbt models and the publish script are written, `data/city_ops.duckdb` holds all six cities over two years with every check passing, and the Google Sheets are set up and filled with the four California cities. The nightly run was set up on December 29, 2026, and loads only the California cities so far. Left:
+The loaders, the dbt models and the publish script are written, `data/city_ops.duckdb` holds all six cities over two years with every check passing, and the Google Sheets are set up and filled with all six cities. The nightly run was set up on December 29, 2026, and has loaded all six since December 30: that run took 48 minutes, New York's and Chicago's first full loads included. Left:
 
-1. See that the first scheduled run starts, at 11:17 UTC on December 30. Two runs started by hand on December 29 passed: the first loaded two years in 34 minutes, the second only changes in 5 (Long Beach and the weather load whole each time)
-2. Chicago and New York: their full loads and a full build with all six cities are done (December 30, 2026), and both match their city's counts through December 28. Both have been reviewed. Left: merge them together with the two `nightly.yml` lines (under "Still open")
-3. Update the `add-city` skill: it still says every city's times and days are Pacific, and needs the time zone rule
-4. Add LA's 2027 dataset in early January. The city starts a new one, and new requests are missed until it's added
-5. Build the Tableau dashboard (`dashboard/README.md`). On hold since December 29, 2026. A design for it, an interactive data-story page kept as a private Claude artifact, is waiting for a decision: use that page as the dashboard, or build Tableau to look like it. Its source isn't in the repository yet
-6. Later: the change-history table and Databricks
+1. Update the `add-city` skill: it still says every city's times and days are Pacific, and needs the time zone rule
+2. Add LA's 2027 dataset in early January. The city starts a new one, and new requests are missed until it's added
+3. Build the Tableau dashboard (`dashboard/README.md`). On hold since December 29, 2026. A design for it, an interactive data-story page kept as a private Claude artifact, is waiting for a decision: use that page as the dashboard, or build Tableau to look like it. Its source isn't in the repository yet
+4. Later: the change-history table and Databricks
 
 ## Still open
 
 - Shared category names, so "graffiti" means the same thing in every city
-- A population source, to compare requests per 1,000 people
+- How to compare cities per resident. Requests per 1,000 residents mostly shows what each city's 311 collects: Long Beach's covers 24 kinds of request, about 30% of Chicago's requests other than information calls are aircraft noise, and Sacramento's includes some matters that aren't the city's
 - Whether the map should show LA's old-system requests that still say open (13,440), since that system was replaced in March 2025
 - Whether to drop the few LA requests that are in both systems. The old one took 53,234 after March 31, 2025, and matching by place and time suggests only about 20 to 116 of them are in the new one too (1,933 have no point and couldn't be tested)
 - LA's December 31, 2025 is half a day: its 2025 dataset stops at 12:59, and the city's data has the gap too (3,361 requests, against 8,149 the day before)
@@ -220,19 +220,19 @@ The loaders, the dbt models and the publish script are written, `data/city_ops.d
 - Cities remove requests after we pull them, and our tables keep them with their last status. On December 29 Sacramento had removed 87, all made December 24. The other three cities had removed none, but our first pull was December 28, so that covers under a day
 - To fetch everything again, use a new `--pipeline` name. A new state folder alone isn't enough: dlt reads its bookmark back from the raw folder. To drop removed requests, use a new raw folder too
 - 11,695 of Sacramento's open requests sit on one map point (38.479, -121.432, in Parkway), 11,589 of them "Animal Control Owned Animal Complaint". Find out why, since they drive its neighborhood and map figures
+- One New York map point in Bronx 12 made 27,906 home-noise complaints from December 2 to 29, 2025, and 5 from December 1 to 28, 2026 (matches the city's API). It's large enough to turn New York's year-on-year changes. The cause isn't known, and the counts are left as the city sends them
 - When restoring raw files, bring back each city's whole folder, not only `requests/`. With the state folder gone too, the load fails without the rest (seen with Sacramento)
 - A change a city publishes more than a day late, or a Sacramento change that moves neither date, is missed until a full re-read
 - LA raw files made before the loader began cutting departments down still hold people's names. They must be loaded again before any of them is cached or published. The loader only adds files, and dlt keeps its bookmark in both folders, so first delete `data/raw/los_angeles` and `data/state/los_angeles`, or move them out of `data/raw` and `data/state` altogether: the nightly run caches both folders whole. Sample files under `data/trial/raw/los_angeles` from before the change hold them too
 - Guesses in `la_departments.csv` to confirm: `EV` (463 requests) is kept as an unknown code, `PMZ` and district offices count as LADOT, County Storm Drain as LACFCD, and recycLA stays apart from LASAN
 - From November 2027 a fresh load finds no LA old-system requests, saves no folder for them, and the build fails
-- The nightly run: if one loader fails, that night's loads aren't saved and nothing is built or published. A run that finds no saved files loads two years again: the first, on December 29, took 34 of its 350 minutes. GitHub turns off the schedule of a public repository after 60 days without activity; turn it back on from the Actions tab
+- The nightly run: if one loader fails, that night's loads aren't saved and nothing is built or published. A run that finds no saved files loads two years again: the first, on December 29, took 34 of its 350 minutes. GitHub turns off the schedule of a public repository after 60 days without activity; turn it back on from the Actions tab. GitHub can also start it late: the first scheduled run, on December 30, began about 7 hours after 11:17 UTC
 - The publish script: dates arrive in the sheets as text. A sign-in error from Google isn't retried, and a spreadsheet shared as Viewer only fails at its first write. Each sheet is cleared and then refilled, so a run that fails part way leaves one cut short until the next good run
 - A load that fails while writing leaves Long Beach or the weather with no raw file until the next good run
 - If a city writes districts a new way, the column just goes empty: no test catches it
-- Tableau with a large Google Sheet, which is untested (the map table has 304,711 rows, and 659,627 with all six cities)
+- Tableau with a large Google Sheet, which is untested (the map table has 304,711 rows, and 666,287 with all six cities)
 - LA starts a new dataset each year, so add the 2027 one in January. Until then the loader warns and misses 2027 requests, the weather table leaves those days' counts empty, and after 7 days the build warns
-- `.github/workflows/nightly.yml` needs the Chicago and New York loader lines, added by a person, in the same merge as their models, or the nightly build fails on the missing folders
-- With all six cities the Google Sheets map table is 659,627 rows x 12 columns (December 30, 2026), 79% of the 10,000,000 cells a spreadsheet holds, so it fits for now. A busy season could take it further: an estimate from June 2026's volumes is about 92%, before any growth in California. One table that is too big stops the run before any sheet is sent, so all four would stop updating. A sheet this big hasn't been written yet. To propose: send the tables that fit, and warn at 85%
+- With all six cities the Google Sheets map table is 666,287 rows x 12 columns (the run of December 30, 2026), 80% of the 10,000,000 cells a spreadsheet holds, so it fits for now. A busy season could take it further: an estimate from June 2026's volumes is about 92%, before any growth in California. One table that is too big stops the run before any sheet is sent, so all four would stop updating. To propose: send the tables that fit, and warn at 85%
 - The Chicago and New York loaders stop at the first short reply. If a city ever capped replies below 50,000 rows, a load would end early with no error. Stopping only at an empty reply would cost one more request
 - A first load started late in the evening Pacific time (after 9 p.m. for New York, 10 p.m. for Chicago) misses the oldest day of the two years, because the loader counts from the city's date and the build from California's. That day drops out of the two years the next day
 - Chicago's newest day holds only a few hours, while New York's is left out, so a daily chart of Chicago ends in a false drop
